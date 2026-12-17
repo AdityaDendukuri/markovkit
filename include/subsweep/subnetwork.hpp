@@ -21,12 +21,12 @@ void update_subnetwork(subnetwork<State> &D, array<State> next, const Rates &rat
 template <typename State>
 class subnetwork {
   public:
-    [[nodiscard]] idx size() const {
+    idx size() const {
         require_compact_rows();
         return states_.size();
     }
-    [[nodiscard]] const State &state(idx i) const { return states_[i]; }
-    [[nodiscard]] view<const State> states() const {
+    const State &state(idx i) const { return states_[i]; }
+    view<const State> states() const {
         require_compact_rows();
         return states_;
     }
@@ -37,13 +37,13 @@ class subnetwork {
     }
 
     // R, with R_ij = -rate(i -> j) off the diagonal and R_ii the total rate out of i
-    [[nodiscard]] const num::spmat &matrix() const;
+    const num::spmat &matrix() const;
 
     // The same R written directly into dense storage.
     [[nodiscard]] num::mat<real> dense_matrix() const;
 
     // R_ii and (R 1)_i, read directly from the retained rows.
-    [[nodiscard]] view<const real> total_rates() const {
+    view<const real> total_rates() const {
         require_compact_rows();
         return diagonal_;
     }
@@ -61,21 +61,22 @@ class subnetwork {
     }
 
     // the level of each row, when the rate oracle has levels
-    [[nodiscard]] view<const idx> levels() const { return level_; }
+    view<const idx> levels() const { return level_; }
 
     // the rows whose state changed in the last update
-    [[nodiscard]] const array<idx> &changed() const {
+    const array<idx> &changed() const {
         require_compact_rows();
         return changed_;
     }
     // whether row i holds a state that entered D in the last update
-    [[nodiscard]] bool entered(idx i) const { return entered_[i]; }
+    bool entered(idx i) const { return entered_[i]; }
 
   private:
     template <typename S, detail::oracle<S> Rates>
     friend void update_subnetwork(subnetwork<S> &D, array<S> next, const Rates &rates);
 
-    // The steps of an update: empty rows, assign the new states, compact, and fill their rates.
+    // The steps of an update: empty rows, assign the new states, compact, and fill their
+    // rates.
     template <detail::oracle<State> Rates>
     void insert(State x, const Rates &rates);
     template <detail::oracle<State> Rates>
@@ -155,8 +156,9 @@ void subnetwork<State>::populate(idx i, const Rates &rates) {
         if constexpr (rate_oracle<Rates, State>) {
             return rates.add_to_subnetwork(states_[i], *this);
         } else {
-            return std::tuple{rates.total_rate(states_[i]), rates.outgoing(states_[i], *this),
-                              rates.incoming(states_[i], *this)};
+            return std::tuple{
+                rates.total_rate(states_[i]), rates.outgoing(states_[i], *this),
+                rates.incoming(states_[i], *this)};
         }
     }();
     auto &[total, outgoing, incoming] = entries;
@@ -170,13 +172,15 @@ void subnetwork<State>::populate(idx i, const Rates &rates) {
         if constexpr (leveled_oracle<Rates, State>) {
             idx a = level_[i], b = level_[j];
             if ((a > b ? a - b : b - a) > 1) {
-                throw std::invalid_argument("a transition changes the level by more than one");
+                throw std::invalid_argument(
+                    "a transition changes the level by more than one");
             }
         }
     };
     auto check_rate = [&](idx j, real rate) {
         if (j >= states_.size() || empty_rows_.contains(j)) {
-            throw std::invalid_argument("the rate oracle returned a row outside the subnetwork");
+            throw std::invalid_argument(
+                "the rate oracle returned a row outside the subnetwork");
         }
         if (!(rate >= 0.0)) {
             throw std::invalid_argument("transition rates must be nonnegative");
@@ -199,7 +203,8 @@ void subnetwork<State>::populate(idx i, const Rates &rates) {
         }
     }
     if (inside > total + 1e-12 * std::max(real{1.0}, total)) {
-        throw std::invalid_argument("the rates into the subnetwork exceed the total rate");
+        throw std::invalid_argument(
+            "the rates into the subnetwork exceed the total rate");
     }
     // column i: the transitions D[j] -> x
     for (auto [j, rate] : incoming) {
@@ -230,8 +235,8 @@ template <typename State>
 void subnetwork<State>::compact_rows() {
     // States past the new size fill empty rows below it, both in ascending order.
     idx n = states_.size() - empty_rows_.size();
-    array<idx> from = num::filter(states_.size(),
-                                  [&](idx row) { return row >= n && !empty_rows_.contains(row); });
+    array<idx> from = num::filter(
+        states_.size(), [&](idx row) { return row >= n && !empty_rows_.contains(row); });
     array<idx> to = num::filter(n, [&](idx row) { return empty_rows_.contains(row); });
     for (idx k = 0; k < from.size(); ++k) {
         idx a = from[k], b = to[k];
@@ -276,7 +281,8 @@ const num::spmat &subnetwork<State>::matrix() const {
                 values.push_back(value);
             }
         }
-        R_ = num::spmat::from_triplets(states_.size(), states_.size(), rows, columns, values);
+        R_ = num::spmat::from_triplets(
+            states_.size(), states_.size(), rows, columns, values);
     }
     return *R_;
 }

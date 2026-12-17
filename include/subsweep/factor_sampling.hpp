@@ -43,7 +43,8 @@ class factor_sampler {
             throw std::invalid_argument("factor and exit-rate dimensions must agree");
         }
         if (!LU.swaps.empty()) {
-            throw std::invalid_argument("factor sampling requires an unpivoted LU factor");
+            throw std::invalid_argument(
+                "factor sampling requires an unpivoted LU factor");
         }
         initialize(
             w, [&](idx i, idx j) { return LU.LU(i, j); },
@@ -56,14 +57,15 @@ class factor_sampler {
         }
 
         initialize(
-            w, [&](idx i, idx j) { return C.L(j, i); }, [&](idx i, idx j) { return C.L(i, j); });
+            w, [&](idx i, idx j) { return C.L(j, i); },
+            [&](idx i, idx j) { return C.L(i, j); });
     }
 
-    [[nodiscard]] idx size() const { return n_; }
+    idx size() const { return n_; }
 
     // Include the contributions needed for conditional expected sweep durations.
-    [[nodiscard]] static factor_sampler with_duration_contributions(const num::lu_result<real> &LU,
-                                                                    view<const real> w) {
+    [[nodiscard]] static factor_sampler
+    with_duration_contributions(const num::lu_result<real> &LU, view<const real> w) {
         factor_sampler sampler(LU, w);
         sampler.prepare_duration_contributions(LU);
         return sampler;
@@ -108,7 +110,8 @@ class factor_sampler {
             throw std::out_of_range("entrance index is outside the factor");
         }
         if (u_duration_.empty()) {
-            throw std::logic_error("duration contributions require an unpivoted LU factor");
+            throw std::logic_error(
+                "duration contributions require an unpivoted LU factor");
         }
 
         idx l = i;
@@ -135,7 +138,8 @@ class factor_sampler {
 
     // Draw many exchangeable walkers and return their last-interior-state counts.
     template <typename RNG>
-    [[nodiscard]] array<idx> sample_last_interior_counts(idx i, idx walkers, RNG &random) const {
+    [[nodiscard]] array<idx>
+    sample_last_interior_counts(idx i, idx walkers, RNG &random) const {
         if (i >= n_) {
             throw std::out_of_range("entrance index is outside the factor");
         }
@@ -147,10 +151,11 @@ class factor_sampler {
 
     // Apply the same two stages to a population distributed over the entrance indices.
     template <typename RNG>
-    [[nodiscard]] array<idx> sample_last_interior_counts(view<const idx> entrance,
-                                                         RNG &random) const {
+    [[nodiscard]] array<idx>
+    sample_last_interior_counts(view<const idx> entrance, RNG &random) const {
         if (entrance.size() != n_) {
-            throw std::invalid_argument("entrance counts must have one entry per factor index");
+            throw std::invalid_argument(
+                "entrance counts must have one entry per factor index");
         }
 
         array<idx> at_state(entrance.begin(), entrance.end());
@@ -159,7 +164,8 @@ class factor_sampler {
             if (at_state[j] == 0) {
                 continue;
             }
-            array<idx> count = num::sample_multinomial(upper_weights_[j], at_state[j], random);
+            array<idx> count =
+                num::sample_multinomial(upper_weights_[j], at_state[j], random);
             factor_index[j] += count[0];
             for (idx choice = 1; choice < count.size(); ++choice) {
                 at_state[j + choice] += count[choice];
@@ -171,7 +177,8 @@ class factor_sampler {
             if (at_state[j] == 0) {
                 continue;
             }
-            array<idx> count = num::sample_multinomial(lower_weights_[j], at_state[j], random);
+            array<idx> count =
+                num::sample_multinomial(lower_weights_[j], at_state[j], random);
             for (idx k = 0; k < j; ++k) {
                 at_state[k] += count[k];
             }
@@ -259,7 +266,8 @@ class factor_sampler {
             }
             for (idx k = j + 1; k < n_; ++k) {
                 if (upper_weights_[j][k - j] > 0.0) {
-                    upper[k - j] = derivative(j, j) / F(j, j) - derivative(j, k) / F(j, k);
+                    upper[k - j] =
+                        derivative(j, j) / F(j, j) - derivative(j, k) / F(j, k);
                 }
             }
             u_duration_.push_back(std::move(upper));
@@ -289,9 +297,9 @@ class factor_sampler {
 
 // Apply one population sweep by sampling the two triangular chains.
 template <typename State, detail::oracle<State> Rates, typename RNG>
-[[nodiscard]] unordered_map<State, idx>
-sample_boundary_counts(const Rates &rates, const subnetwork<State> &D, view<const real> rho,
-                       idx walkers, const factor_sampler &factors, RNG &random) {
+[[nodiscard]] unordered_map<State, idx> sample_boundary_counts(
+    const Rates &rates, const subnetwork<State> &D, view<const real> rho, idx walkers,
+    const factor_sampler &factors, RNG &random) {
     if (rho.size() != D.size() || factors.size() != D.size()) {
         throw std::invalid_argument(
             "rho, the factor sampler, and the subnetwork must have the same size");
@@ -304,7 +312,8 @@ sample_boundary_counts(const Rates &rates, const subnetwork<State> &D, view<cons
 namespace detail {
 
 // x with L x = b, for the unit lower factor of a packed LU; `transpose` solves L^T x = b
-inline num::vec<real> unit_lower_solve(const num::mat<real> &LU, num::vec<real> x, bool transpose) {
+inline num::vec<real>
+unit_lower_solve(const num::mat<real> &LU, num::vec<real> x, bool transpose) {
     idx n = LU.rows();
     if (!transpose) {
         for (idx r = 0; r < n; ++r) {
@@ -323,7 +332,8 @@ inline num::vec<real> unit_lower_solve(const num::mat<real> &LU, num::vec<real> 
 }
 
 // x with U x = b, for the upper factor of a packed LU; `transpose` solves U^T x = b
-inline num::vec<real> upper_solve(const num::mat<real> &LU, num::vec<real> x, bool transpose) {
+inline num::vec<real>
+upper_solve(const num::mat<real> &LU, num::vec<real> x, bool transpose) {
     idx n = LU.rows();
     if (!transpose) {
         for (idx r = n; r-- > 0;) {
@@ -353,8 +363,8 @@ inline num::vec<real> unit_vector(idx n, idx k) {
 
 // T^up_il = -d/ds log[U_s^{-1}]_il at s = 0, for R + sI = L_s U_s with L_s unit
 // lower. With X = L^{-1} U^{-1}, T^up_il = sum_{k<=l} (U^{-1})_ik X_kl / (U^{-1})_il
-[[nodiscard]] inline real u_chain_duration_contribution(const num::lu_result<real> &LU, idx i,
-                                                        idx l) {
+[[nodiscard]] inline real
+u_chain_duration_contribution(const num::lu_result<real> &LU, idx i, idx l) {
     const num::mat<real> &F = LU.LU;
     idx n = LU.size();
     num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, i), true);
@@ -369,13 +379,14 @@ inline num::vec<real> unit_vector(idx n, idx k) {
 
 // T^down_lj = -d/ds log[L_s^{-1}]_lj at s = 0, which is
 // sum_{k<l} X_lk (L^{-1})_kj / (L^{-1})_lj
-[[nodiscard]] inline real l_chain_duration_contribution(const num::lu_result<real> &LU, idx l,
-                                                        idx j) {
+[[nodiscard]] inline real
+l_chain_duration_contribution(const num::lu_result<real> &LU, idx l, idx j) {
     const num::mat<real> &F = LU.LU;
     idx n = LU.size();
-    num::vec<real> X_row =
-        detail::upper_solve(F, detail::unit_lower_solve(F, detail::unit_vector(n, l), true), true);
-    num::vec<real> L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+    num::vec<real> X_row = detail::upper_solve(
+        F, detail::unit_lower_solve(F, detail::unit_vector(n, l), true), true);
+    num::vec<real> L_column =
+        detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
     real sum = 0.0;
     for (idx k = 0; k < l; ++k) {
         sum += X_row[k] * L_column[k];
@@ -385,12 +396,13 @@ inline num::vec<real> unit_vector(idx n, idx k) {
 
 // E[tau | X_0=i, X_{tau-}=j] = sum_l pi(l | i, j) (T^up_il + T^down_lj), with
 // pi(l | i, j) = (U^{-1})_il (L^{-1})_lj / Z_ij
-[[nodiscard]] inline real conditional_expected_sweep_duration(const num::lu_result<real> &LU, idx i,
-                                                              idx j) {
+[[nodiscard]] inline real
+conditional_expected_sweep_duration(const num::lu_result<real> &LU, idx i, idx j) {
     const num::mat<real> &F = LU.LU;
     idx n = LU.size();
     num::vec<real> U_row = detail::upper_solve(F, detail::unit_vector(n, i), true);
-    num::vec<real> L_column = detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
+    num::vec<real> L_column =
+        detail::unit_lower_solve(F, detail::unit_vector(n, j), false);
     real Z_ij = 0.0, sum = 0.0;
     for (idx l = std::max(i, j); l < n; ++l) {
         real weight = U_row[l] * L_column[l];

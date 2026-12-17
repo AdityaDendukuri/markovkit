@@ -1,4 +1,5 @@
-// RDME state spaces of fixed species totals, numbered arithmetically instead of by hashing
+// RDME state spaces of fixed species totals, numbered arithmetically instead of by
+// hashing
 #pragma once
 
 #include "markovkit/chain.hpp"
@@ -31,8 +32,9 @@ inline idx compositions(idx voxels, int total) {
 
 // append every state with these totals, in rank order: species 0 is the most significant
 // digit, and within a species the count in voxel 0 is the most significant
-inline void enumerate(idx voxels, const array<int> &totals, idx species, idx voxel, int remaining,
-                      state &x, array<state> &out) {
+inline void enumerate(
+    idx voxels, const array<int> &totals, idx species, idx voxel, int remaining, state &x,
+    array<state> &out) {
     const idx S = totals.size();
     if (species == S) {
         out.push_back(x);
@@ -41,8 +43,9 @@ inline void enumerate(idx voxels, const array<int> &totals, idx species, idx vox
     const idx at = (voxel * S) + species;
     if (voxel + 1 == voxels) {
         x[at] = remaining;
-        enumerate(voxels, totals, species + 1, 0, species + 1 < S ? totals[species + 1] : 0, x,
-                  out);
+        enumerate(
+            voxels, totals, species + 1, 0, species + 1 < S ? totals[species + 1] : 0, x,
+            out);
         return;
     }
     for (int count = 0; count <= remaining; ++count) {
@@ -88,7 +91,8 @@ inline std::optional<idx> rank(idx voxels, const array<int> &totals, const state
             }
             // skip the states with fewer molecules in voxel v
             const idx rest = voxels - v - 1;
-            local += binomial(remaining + rest, rest) - binomial(remaining - count + rest, rest);
+            local += binomial(remaining + rest, rest) -
+                     binomial(remaining - count + rest, rest);
             remaining -= count;
         }
         if (x[((voxels - 1) * S) + s] != remaining) {
@@ -109,16 +113,16 @@ class population_sector {
         detail::enumerate(voxels_, totals_, states_);
     }
 
-    [[nodiscard]] idx size() const { return states_.size(); }
-    [[nodiscard]] const state &operator[](idx i) const { return states_[i]; }
+    idx size() const { return states_.size(); }
+    const state &operator[](idx i) const { return states_[i]; }
     [[nodiscard]] std::optional<idx> find(const state &x) const {
         return detail::rank(voxels_, totals_, x);
     }
 
-    [[nodiscard]] idx n_voxels() const { return voxels_; }
-    [[nodiscard]] idx n_species() const { return totals_.size(); }
-    [[nodiscard]] const array<int> &totals() const { return totals_; }
-    [[nodiscard]] const array<state> &states() const { return states_; }
+    idx n_voxels() const { return voxels_; }
+    idx n_species() const { return totals_.size(); }
+    const array<int> &totals() const { return totals_; }
+    const array<state> &states() const { return states_; }
 
   private:
     idx voxels_;
@@ -137,8 +141,8 @@ class population_box {
         add_sectors(0, totals);
     }
 
-    [[nodiscard]] idx size() const { return states_.size(); }
-    [[nodiscard]] const state &operator[](idx i) const { return states_[i]; }
+    idx size() const { return states_.size(); }
+    const state &operator[](idx i) const { return states_[i]; }
     [[nodiscard]] std::optional<idx> find(const state &x) const {
         array<int> totals(n_species(), 0);
         for (idx i = 0; i < x.size(); ++i) {
@@ -149,18 +153,18 @@ class population_box {
         return local ? std::optional<idx>(begin_[*k] + *local) : std::nullopt;
     }
 
-    [[nodiscard]] idx n_voxels() const { return voxels_; }
-    [[nodiscard]] idx n_species() const { return max_totals_.size(); }
-    [[nodiscard]] idx n_sectors() const { return totals_.size(); }
+    idx n_voxels() const { return voxels_; }
+    idx n_species() const { return max_totals_.size(); }
+    idx n_sectors() const { return totals_.size(); }
 
     // sector k holds the states sector_begin(k), ..., sector_end(k) - 1
-    [[nodiscard]] const array<int> &sector_totals(idx k) const { return totals_[k]; }
-    [[nodiscard]] idx sector_begin(idx k) const { return begin_[k]; }
-    [[nodiscard]] idx sector_end(idx k) const { return begin_[k + 1]; }
+    const array<int> &sector_totals(idx k) const { return totals_[k]; }
+    idx sector_begin(idx k) const { return begin_[k]; }
+    idx sector_end(idx k) const { return begin_[k + 1]; }
 
-    [[nodiscard]] idx sector_of(idx i) const {
-        return static_cast<idx>(std::upper_bound(begin_.begin(), begin_.end(), i) -
-                                begin_.begin() - 1);
+    idx sector_of(idx i) const {
+        return static_cast<idx>(
+            std::upper_bound(begin_.begin(), begin_.end(), i) - begin_.begin() - 1);
     }
 
     [[nodiscard]] std::optional<idx> find_sector(const array<int> &totals) const {

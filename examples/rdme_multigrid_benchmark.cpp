@@ -1,7 +1,7 @@
 // plain and preconditioned GMRES for RDME resolvent solves; tidy CSV on stdout
 #include "core/types.hpp"
-#include "linear/solvers/ilu.hpp"
 #include "linear/solvers/gmres.hpp"
+#include "linear/solvers/ilu.hpp"
 #include "linear/solvers/preconditioner.hpp"
 #include "markovkit.hpp"
 #include <algorithm>
@@ -34,7 +34,8 @@ double milliseconds(clock::time_point begin, clock::time_point end) {
     return std::chrono::duration<double, std::milli>(end - begin).count();
 }
 
-double relative_difference(const num::vec<double> &solution, const num::vec<double> &reference) {
+double
+relative_difference(const num::vec<double> &solution, const num::vec<double> &reference) {
     double difference_squared = 0.0;
     double reference_squared = 0.0;
     for (num::idx state = 0; state < solution.size(); ++state) {
@@ -45,15 +46,17 @@ double relative_difference(const num::vec<double> &solution, const num::vec<doub
     return std::sqrt(difference_squared / std::max(reference_squared, 1e-300));
 }
 
-void emit_row(const benchmark_case &problem, num::idx voxels, num::idx states, std::size_t levels,
-              std::string_view method, double generator_setup_ms, double preconditioner_setup_ms,
-              double solve_ms, const num::solver_result &result, double solution_difference) {
-    std::cout << problem.dimension << ',' << problem.cells_per_axis << ',' << voxels << ','
-              << problem.max_population << ',' << states << ',' << problem.diffusivity << ','
-              << problem.reaction_scale << ',' << problem.shift << ',' << levels << ',' << method
-              << ',' << generator_setup_ms << ',' << preconditioner_setup_ms << ',' << solve_ms
-              << ',' << result.iterations << ',' << result.residual << ',' << result.converged
-              << ',' << solution_difference << '\n';
+void emit_row(
+    const benchmark_case &problem, num::idx voxels, num::idx states, std::size_t levels,
+    std::string_view method, double generator_setup_ms, double preconditioner_setup_ms,
+    double solve_ms, const num::solver_result &result, double solution_difference) {
+    std::cout << problem.dimension << ',' << problem.cells_per_axis << ',' << voxels
+              << ',' << problem.max_population << ',' << states << ','
+              << problem.diffusivity << ',' << problem.reaction_scale << ','
+              << problem.shift << ',' << levels << ',' << method << ','
+              << generator_setup_ms << ',' << preconditioner_setup_ms << ',' << solve_ms
+              << ',' << result.iterations << ',' << result.residual << ','
+              << result.converged << ',' << solution_difference << '\n';
 }
 
 template <std::size_t D>
@@ -79,9 +82,8 @@ void run_case(const benchmark_case &problem) {
     for (idx i = 0; i < rhs.size(); ++i) {
         rhs[i] = 1.0 + 0.1 * std::cos(static_cast<double>(i));
     }
-    const num::gmres_options options{.tolerance = 1e-8,
-                                     .max_iterations = 500,
-                                     .restart = std::min<idx>(50, Q.rows())};
+    const num::gmres_options options{
+        .tolerance = 1e-8, .max_iterations = 500, .restart = std::min<idx>(50, Q.rows())};
 
     // set up a preconditioner, then solve with it, timing both
     struct run {
@@ -95,15 +97,17 @@ void run_case(const benchmark_case &problem) {
         const auto solve_begin = clock::now();
         vec<real> solution(Q.rows(), 0.0);
         const auto result = num::gmres(system, preconditioner, rhs, solution, options);
-        return run{result, std::move(solution), milliseconds(setup_begin, solve_begin),
-                   milliseconds(solve_begin, clock::now())};
+        return run{
+            result, std::move(solution), milliseconds(setup_begin, solve_begin),
+            milliseconds(solve_begin, clock::now())};
     };
 
     vec<real> plain_solution(Q.rows(), 0.0);
     const auto plain_begin = clock::now();
     const auto plain_result = num::gmres(system, rhs, plain_solution, options);
-    const run plain{plain_result, std::move(plain_solution), 0.0,
-                    milliseconds(plain_begin, clock::now())};
+    const run plain{
+        plain_result, std::move(plain_solution), 0.0,
+        milliseconds(plain_begin, clock::now())};
 
     const run jacobi = solve([&] {
         vec<real> inverse_diagonal(Q.rows(), 0.0);
@@ -127,11 +131,13 @@ void run_case(const benchmark_case &problem) {
         }
     }
     const auto emit = [&](std::string_view method, const run &r, std::size_t run_levels) {
-        const double difference = reference && r.result.converged
-                                      ? relative_difference(r.solution, reference->solution)
-                                      : std::numeric_limits<double>::quiet_NaN();
-        emit_row(problem, model.n_voxels(), Q.rows(), run_levels, method, generator_setup_ms,
-                 r.setup_ms, r.solve_ms, r.result, difference);
+        const double difference =
+            reference && r.result.converged
+                ? relative_difference(r.solution, reference->solution)
+                : std::numeric_limits<double>::quiet_NaN();
+        emit_row(
+            problem, model.n_voxels(), Q.rows(), run_levels, method, generator_setup_ms,
+            r.setup_ms, r.solve_ms, r.result, difference);
     };
     emit("plain", plain, 0);
     emit("jacobi", jacobi, 0);
@@ -150,18 +156,20 @@ void dispatch(const benchmark_case &problem) {
 }
 
 num::array<benchmark_case> quick_cases() {
-    return {{1, 4, 3, 4.0, 1.0, 0.5},
-            {1, 8, 3, 4.0, 1.0, 0.5},
-            {1, 16, 3, 4.0, 1.0, 0.5},
-            {2, 4, 2, 4.0, 1.0, 0.5},
-            {3, 2, 2, 4.0, 1.0, 0.5}};
+    return {
+        {1, 4, 3, 4.0, 1.0, 0.5},
+        {1, 8, 3, 4.0, 1.0, 0.5},
+        {1, 16, 3, 4.0, 1.0, 0.5},
+        {2, 4, 2, 4.0, 1.0, 0.5},
+        {3, 2, 2, 4.0, 1.0, 0.5}};
 }
 
 num::array<benchmark_case> paper_cases() {
     num::array<benchmark_case> cases;
     const auto add = [&](int dimension, num::idx cells, int population, double diffusion,
                          double reaction, double shift) {
-        const benchmark_case candidate{dimension, cells, population, diffusion, reaction, shift};
+        const benchmark_case candidate{dimension, cells,    population,
+                                       diffusion, reaction, shift};
         if (std::find(cases.begin(), cases.end(), candidate) == cases.end()) {
             cases.push_back(candidate);
         }

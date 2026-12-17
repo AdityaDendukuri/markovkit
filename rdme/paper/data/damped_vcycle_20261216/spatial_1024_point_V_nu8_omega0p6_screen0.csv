@@ -1,0 +1,2 @@
+dimension,cells,cap,states,diffusion,shift,method,smoother,sweeps,cycles,step,iterations,residual_l1_bound,converged,setup_s,solve_s,mass,high_mass,min_probability,storage_bytes,peak_rss_bytes,cycle_type,cascade_depth,cascade_row_cap,cascade_setup_s,cascade_order,cascade_rcond,full_states,omega
+1,1024,2,525825,1,0.5,mg,gs,8,1,1,1000,0.000112322318587,0,14.465855458,160.324285875,0.337423312347,0,9.43230579765e-08,116319416,154451968,standard,0,0,0,reverse-pre,1e-08,525825,0.6

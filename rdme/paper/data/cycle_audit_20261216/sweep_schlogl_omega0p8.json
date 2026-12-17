@@ -1,0 +1,33 @@
+{
+  "command": [
+    "/private/tmp/rdme_audit_20261216/build/rdme_sweep_damped",
+    "--cycles",
+    "1",
+    "--sweeps",
+    "2",
+    "--omega",
+    "0.8",
+    "--smoother",
+    "gs",
+    "--method",
+    "mg",
+    "--max-iterations",
+    "1000",
+    "--tolerance",
+    "1e-9",
+    "--history",
+    "/private/tmp/rdme_audit_20261216/sweep_schlogl_omega0p8_history.csv",
+    "--cells",
+    "4",
+    "--cap",
+    "40",
+    "--initial",
+    "8",
+    "--shift",
+    ".05"
+  ],
+  "damping_application": "whole Gauss-Seidel sweep",
+  "executable_sha256": "71e785de53f98dcc346e2940d2ee1a012277f35904434a0be0cfcf01e2654afc",
+  "status": 0,
+  "wall_s": 0.9484917079971638
+}

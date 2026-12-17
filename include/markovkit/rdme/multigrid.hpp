@@ -37,18 +37,20 @@ std::optional<grid<D>> coarsen(const grid<D> &fine) {
         spacing[axis] *= 2.0;
         reduced = true;
     }
-    return reduced ? std::optional<grid<D>>(grid<D>(dimensions, spacing, fine.boundaries()))
-                   : std::nullopt;
+    return reduced
+               ? std::optional<grid<D>>(grid<D>(dimensions, spacing, fine.boundaries()))
+               : std::nullopt;
 }
 
-// Restriction adds each fine state into the coarse state with the same count in each coarse
-// voxel; prolongation splits each coarse state multinomially among the fine voxels it covers.
-// Both preserve probability and species totals, and R P = I.
+// Restriction adds each fine state into the coarse state with the same count in each
+// coarse voxel; prolongation splits each coarse state multinomially among the fine voxels
+// it covers. Both preserve probability and species totals, and R P = I.
 template <std::size_t D>
 class population_transfer {
   public:
-    population_transfer(const grid<D> &fine_grid, const grid<D> &coarse_grid,
-                        const population_sector &fine, const population_sector &coarse)
+    population_transfer(
+        const grid<D> &fine_grid, const grid<D> &coarse_grid,
+        const population_sector &fine, const population_sector &coarse)
         : parent_(fine.n_voxels()), coarse_of_(fine.size()), weight_(fine.size()),
           coarse_size_(coarse.size()) {
         const idx S = fine.n_species();
@@ -79,7 +81,8 @@ class population_transfer {
             for (idx a = 0; a < coarse.n_voxels(); ++a) {
                 for (idx s = 0; s < S; ++s) {
                     const int n = c[(a * S) + s];
-                    log_weight += std::lgamma(n + 1.0) - (n * std::log(real(children[a])));
+                    log_weight +=
+                        std::lgamma(n + 1.0) - (n * std::log(real(children[a])));
                 }
             }
             coarse_of_[i] = *coarse.find(c);
@@ -91,11 +94,11 @@ class population_transfer {
         }
     }
 
-    [[nodiscard]] idx fine_size() const { return coarse_of_.size(); }
-    [[nodiscard]] idx coarse_size() const { return coarse_size_; }
+    idx fine_size() const { return coarse_of_.size(); }
+    idx coarse_size() const { return coarse_size_; }
 
     // the coarse voxel containing each fine voxel
-    [[nodiscard]] const array<idx> &parent() const { return parent_; }
+    const array<idx> &parent() const { return parent_; }
 
     void restrict(view<const real> fine, view<real> coarse) const {
         std::fill(coarse.begin(), coarse.end(), 0.0);
@@ -142,11 +145,12 @@ class population_multigrid {
     using domain_type = vec<real>;
     using codomain_type = vec<real>;
 
-    population_multigrid(const voxel_domain<grid<D>> &domain, const array<int> &totals,
-                         real shift, multigrid_options options = {})
+    population_multigrid(
+        const voxel_domain<grid<D>> &domain, const array<int> &totals, real shift,
+        multigrid_options options = {})
         : space_(domain.n_voxels(), totals),
-          Q_(space_, reaction_diffusion<grid<D>>{domain, {}}), shift_(shift), options_(options),
-          rhs_(rows()), x_(rows()), r_(rows()), e_(rows()) {
+          Q_(space_, reaction_diffusion<grid<D>>{domain, {}}), shift_(shift),
+          options_(options), rhs_(rows()), x_(rows()), r_(rows()), e_(rows()) {
         if (!(shift > 0.0)) {
             throw std::invalid_argument("population_multigrid: shift must be positive");
         }
@@ -169,8 +173,8 @@ class population_multigrid {
         coarse_ = std::make_unique<population_multigrid>(
             voxel_domain<grid<D>>(*coarse_grid, std::move(doubled)), totals, shift,
             coarse_options);
-        transfer_ = std::make_unique<population_transfer<D>>(domain.graph, *coarse_grid, space_,
-                                                             coarse_->space_);
+        transfer_ = std::make_unique<population_transfer<D>>(
+            domain.graph, *coarse_grid, space_, coarse_->space_);
         const idx n = coarse_->rows();
         coarse_rhs_ = coarse_x_ = coarse_r_ = coarse_e_ = vec<real>(n, 0.0);
         if (options.smoother == relaxation::aggregate_block) {
@@ -178,22 +182,24 @@ class population_multigrid {
         }
     }
 
-    [[nodiscard]] idx rows() const { return space_.size(); }
-    [[nodiscard]] idx cols() const { return space_.size(); }
-    [[nodiscard]] real shift() const { return shift_; }
-    [[nodiscard]] const population_sector &space() const { return space_; }
-    [[nodiscard]] const generator &fine_generator() const { return Q_; }
-    [[nodiscard]] const population_multigrid *coarse_level() const { return coarse_.get(); }
-    [[nodiscard]] const population_transfer<D> &transfer() const { return *transfer_; }
+    idx rows() const { return space_.size(); }
+    idx cols() const { return space_.size(); }
+    real shift() const { return shift_; }
+    const population_sector &space() const { return space_; }
+    const generator &fine_generator() const { return Q_; }
+    const population_multigrid *coarse_level() const { return coarse_.get(); }
+    const population_transfer<D> &transfer() const { return *transfer_; }
 
-    [[nodiscard]] idx n_levels() const { return coarse_ ? 1 + coarse_->n_levels() : 1; }
-    [[nodiscard]] real grid_complexity() const { return real(total_states()) / real(rows()); }
-    [[nodiscard]] real operator_complexity() const {
+    idx n_levels() const { return coarse_ ? 1 + coarse_->n_levels() : 1; }
+    real grid_complexity() const { return real(total_states()) / real(rows()); }
+    real operator_complexity() const {
         return real(total_nonzeros()) / real(rows() + Q_.n_jumps());
     }
 
     // y = A x
-    void apply_system(view<const real> x, view<real> y) const { Q_.apply_shifted(shift_, x, y); }
+    void apply_system(view<const real> x, view<real> y) const {
+        Q_.apply_shifted(shift_, x, y);
+    }
 
     // one cycle from a zero initial guess: x ~ A^{-1} b
     void apply(const vec<real> &b, vec<real> &x) const { cycle(b, x); }
@@ -228,7 +234,8 @@ class population_multigrid {
     }
 
     // `sweeps` smoother sweeps on A x = rhs, starting from x
-    void relax(const vec<real> &rhs, vec<real> &x, int sweeps = 1, bool reverse = false) const {
+    void relax(
+        const vec<real> &rhs, vec<real> &x, int sweeps = 1, bool reverse = false) const {
         rhs_ = rhs;
         x_ = x;
         smooth(sweeps, reverse);
@@ -242,10 +249,10 @@ class population_multigrid {
         mutable vec<real> rhs, e;
     };
 
-    // A restricted to `states`, dense and factored; position[j] is the place of state j in
-    // `states`, or at least states.size() when j is not among them
-    [[nodiscard]] num::lu_result<real> factor(const array<idx> &states,
-                                              const array<idx> &position) const {
+    // A restricted to `states`, dense and factored; position[j] is the place of state j
+    // in `states`, or at least states.size() when j is not among them
+    [[nodiscard]] num::lu_result<real>
+    factor(const array<idx> &states, const array<idx> &position) const {
         const idx n = states.size();
         num::mat<real> A(n, n, 0.0);
         for (idx k = 0; k < n; ++k) {
@@ -292,8 +299,9 @@ class population_multigrid {
                     position[i] = rows();
                 }
                 const idx n = members.size();
-                blocks_[a].push_back({std::move(members), std::move(lu), vec<real>(n, 0.0),
-                                      vec<real>(n, 0.0)});
+                blocks_[a].push_back(
+                    {std::move(members), std::move(lu), vec<real>(n, 0.0),
+                     vec<real>(n, 0.0)});
             }
         }
     }
@@ -311,7 +319,8 @@ class population_multigrid {
             for (int sweep = 0; sweep < sweeps; ++sweep) {
                 residual();
                 for (idx i = 0; i < rows(); ++i) {
-                    x_[i] += options_.jacobi_weight * r_[i] / (shift_ + Q_.exit_rates()[i]);
+                    x_[i] +=
+                        options_.jacobi_weight * r_[i] / (shift_ + Q_.exit_rates()[i]);
                 }
             }
             return;
@@ -320,7 +329,8 @@ class population_multigrid {
         residual();
         for (int sweep = 0; sweep < sweeps; ++sweep) {
             for (idx step = 0; step < blocks_.size(); ++step) {
-                const auto &aggregate = blocks_[reverse ? blocks_.size() - 1 - step : step];
+                const auto &aggregate =
+                    blocks_[reverse ? blocks_.size() - 1 - step : step];
                 for (const block &b : aggregate) {
                     for (idx k = 0; k < b.states.size(); ++k) {
                         b.rhs[k] = r_[b.states[k]];
@@ -341,10 +351,8 @@ class population_multigrid {
         }
     }
 
-    [[nodiscard]] idx total_states() const {
-        return rows() + (coarse_ ? coarse_->total_states() : 0);
-    }
-    [[nodiscard]] idx total_nonzeros() const {
+    idx total_states() const { return rows() + (coarse_ ? coarse_->total_states() : 0); }
+    idx total_nonzeros() const {
         return rows() + Q_.n_jumps() + (coarse_ ? coarse_->total_nonzeros() : 0);
     }
 
@@ -374,8 +382,9 @@ class sector_multigrid {
     using domain_type = vec<real>;
     using codomain_type = vec<real>;
 
-    sector_multigrid(const voxel_domain<grid<D>> &domain, const population_box &box, real shift,
-                     multigrid_options options = {}) {
+    sector_multigrid(
+        const voxel_domain<grid<D>> &domain, const population_box &box, real shift,
+        multigrid_options options = {}) {
         for (idx k = 0; k < box.n_sectors(); ++k) {
             levels_.emplace_back(domain, box.sector_totals(k), shift, options);
             begin_.push_back(box.sector_begin(k));
@@ -383,10 +392,10 @@ class sector_multigrid {
         begin_.push_back(box.size());
     }
 
-    [[nodiscard]] idx rows() const { return begin_.back(); }
-    [[nodiscard]] idx cols() const { return begin_.back(); }
-    [[nodiscard]] idx n_sectors() const { return levels_.size(); }
-    [[nodiscard]] idx max_levels() const {
+    idx rows() const { return begin_.back(); }
+    idx cols() const { return begin_.back(); }
+    idx n_sectors() const { return levels_.size(); }
+    idx max_levels() const {
         idx result = 0;
         for (const auto &level : levels_) {
             result = std::max(result, level.n_levels());
@@ -397,8 +406,9 @@ class sector_multigrid {
     void apply(const vec<real> &b, vec<real> &x) const {
         for (idx k = 0; k < levels_.size(); ++k) {
             const idx n = begin_[k + 1] - begin_[k];
-            levels_[k].cycle(view<const real>(b.data() + begin_[k], n),
-                             view<real>(x.data() + begin_[k], n));
+            levels_[k].cycle(
+                view<const real>(b.data() + begin_[k], n),
+                view<real>(x.data() + begin_[k], n));
         }
     }
 
@@ -408,7 +418,8 @@ class sector_multigrid {
 };
 
 template <std::size_t D>
-sector_multigrid(voxel_domain<grid<D>>, const population_box &, real) -> sector_multigrid<D>;
+sector_multigrid(voxel_domain<grid<D>>, const population_box &, real)
+    -> sector_multigrid<D>;
 template <std::size_t D>
 sector_multigrid(voxel_domain<grid<D>>, const population_box &, real, multigrid_options)
     -> sector_multigrid<D>;

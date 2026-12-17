@@ -1,0 +1,13 @@
+{
+  "production_source_sha256": "b1ef4afc9c254f2a7c635d8a04c9f527909ae4ede48b3b6526f99466ff0cffec",
+  "test_source_sha256": "47a011ed76ed477a88baaced9c1fa39e9a3721fd708192473d175bd764f4b362",
+  "stress_scan_solves": 1008,
+  "representative_lapack_checks": 135,
+  "high_precision_checks": 132,
+  "representative_high_precision_checks": 108,
+  "incremental_factor_reuse_checks": 24,
+  "representative_max_relative_forward_error": 1.8079666470988377e-15,
+  "representative_max_backward_error_100_digit": 1.596435166081961e-16,
+  "hard_case_condition_number_1": 7.895705521472393,
+  "production_solver_changed": false
+}

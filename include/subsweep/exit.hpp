@@ -52,7 +52,8 @@ template <typename State>
 }
 
 // Pr(X_{tau-}=j | X_0=i) = Z_ij (R 1)_j
-[[nodiscard]] inline num::vec<real> last_interior_law(view<const real> Z_i, view<const real> w) {
+[[nodiscard]] inline num::vec<real>
+last_interior_law(view<const real> Z_i, view<const real> w) {
     if (Z_i.size() != w.size()) {
         throw std::invalid_argument("Z_i and R 1 must have the same size");
     }
@@ -78,15 +79,15 @@ template <typename RNG>
 }
 
 template <typename RNG>
-[[nodiscard]] array<idx> sample_last_interior_counts(view<const real> probability, idx draws,
-                                                     RNG &random) {
+[[nodiscard]] array<idx>
+sample_last_interior_counts(view<const real> probability, idx draws, RNG &random) {
     return num::sample_multinomial(probability, draws, random);
 }
 
 // The physical jump from the last interior state to the first exterior state.
 template <typename State, detail::oracle<State> Rates, typename RNG>
-[[nodiscard]] State sample_first_exterior_state(const Rates &rates, const subnetwork<State> &D,
-                                                idx j, RNG &random) {
+[[nodiscard]] State sample_first_exterior_state(
+    const Rates &rates, const subnetwork<State> &D, idx j, RNG &random) {
     if (j >= D.size()) {
         throw std::out_of_range("the last interior index is outside the subnetwork");
     }
@@ -107,7 +108,8 @@ inline num::vec<real> semigroup_row(const num::eigen_result &eigen, real time, i
     idx n = eigen.values.size();
     num::vec<real> result(n, 0.0);
     for (idx mode = 0; mode < n; ++mode) {
-        real coefficient = eigen.vectors(row, mode) * std::exp(-time * eigen.values[mode]);
+        real coefficient =
+            eigen.vectors(row, mode) * std::exp(-time * eigen.values[mode]);
         for (idx column = 0; column < n; ++column) {
             result[column] += coefficient * eigen.vectors(column, mode);
         }
@@ -115,13 +117,13 @@ inline num::vec<real> semigroup_row(const num::eigen_result &eigen, real time, i
     return result;
 }
 
-inline real conditional_survival(const num::eigen_result &eigen, idx entrance, idx last_interior,
-                                 real time) {
+inline real conditional_survival(
+    const num::eigen_result &eigen, idx entrance, idx last_interior, real time) {
     real numerator = 0.0;
     real denominator = 0.0;
     for (idx mode = 0; mode < eigen.values.size(); ++mode) {
-        real coefficient =
-            eigen.vectors(entrance, mode) * eigen.vectors(last_interior, mode) / eigen.values[mode];
+        real coefficient = eigen.vectors(entrance, mode) *
+                           eigen.vectors(last_interior, mode) / eigen.values[mode];
         denominator += coefficient;
         numerator += coefficient * std::exp(-time * eigen.values[mode]);
     }
@@ -129,8 +131,8 @@ inline real conditional_survival(const num::eigen_result &eigen, idx entrance, i
 }
 
 template <typename RNG>
-real sample_conditional_exit_time(const num::eigen_result &eigen, idx entrance, idx last_interior,
-                                  RNG &random) {
+real sample_conditional_exit_time(
+    const num::eigen_result &eigen, idx entrance, idx last_interior, RNG &random) {
     real target = 1.0 - std::uniform_real_distribution<real>(0.0, 1.0)(random);
     real lower = 0.0;
     real upper = 1e-16;
@@ -154,9 +156,9 @@ real sample_conditional_exit_time(const num::eigen_result &eigen, idx entrance, 
 // each requested time before that exit. `h(x)` is any positive diagonal
 // similarity that makes H R H^{-1} symmetric.
 template <typename State, detail::oracle<State> Rates, typename Symmetrizer, typename RNG>
-[[nodiscard]] reversible_sweep_sample<State>
-sample_reversible_sweep(const Rates &rates, array<State> states, const State &entrance,
-                        view<const real> observation_times, Symmetrizer h, RNG &random) {
+[[nodiscard]] reversible_sweep_sample<State> sample_reversible_sweep(
+    const Rates &rates, array<State> states, const State &entrance,
+    view<const real> observation_times, Symmetrizer h, RNG &random) {
     subnetwork<State> D = make_subnetwork(rates, std::move(states));
     auto entrance_row = D.find(entrance);
     if (!entrance_row) {
@@ -194,7 +196,8 @@ sample_reversible_sweep(const Rates &rates, array<State> states, const State &en
             break;
         }
         num::vec<real> left = detail::semigroup_row(eigen, time, *entrance_row);
-        num::vec<real> right = detail::semigroup_row(eigen, exit_time - time, last_interior);
+        num::vec<real> right =
+            detail::semigroup_row(eigen, exit_time - time, last_interior);
         num::vec<real> bridge(D.size(), 0.0);
         for (idx i = 0; i < D.size(); ++i) {
             bridge[i] = std::max(0.0, left[i] * right[i]);
@@ -204,14 +207,15 @@ sample_reversible_sweep(const Rates &rates, array<State> states, const State &en
     }
 
     State first_exterior = sample_first_exterior_state(rates, D, last_interior, random);
-    return {exit_time, last_interior, std::move(first_exterior), std::move(interior_states)};
+    return {
+        exit_time, last_interior, std::move(first_exterior), std::move(interior_states)};
 }
 
 // Sample the first exterior states of a walker population and merge repeated states.
 template <typename State, detail::oracle<State> Rates, typename RNG>
-[[nodiscard]] unordered_map<State, idx>
-sample_first_exterior_counts(const Rates &rates, const subnetwork<State> &D,
-                             view<const idx> last_interior, RNG &random) {
+[[nodiscard]] unordered_map<State, idx> sample_first_exterior_counts(
+    const Rates &rates, const subnetwork<State> &D, view<const idx> last_interior,
+    RNG &random) {
     if (last_interior.size() != D.size()) {
         throw std::invalid_argument(
             "last-interior-state counts must have one entry per subnetwork state");
@@ -226,8 +230,8 @@ sample_first_exterior_counts(const Rates &rates, const subnetwork<State> &D,
 }
 
 // E[tau | X_0=i, X_{tau-}=j] = (Z^2)_ij / Z_ij
-[[nodiscard]] inline real conditional_expected_sweep_duration(view<const real> Z_i,
-                                                              view<const real> Z2_i, idx j) {
+[[nodiscard]] inline real
+conditional_expected_sweep_duration(view<const real> Z_i, view<const real> Z2_i, idx j) {
     if (Z_i.size() != Z2_i.size() || j >= Z_i.size()) {
         throw std::invalid_argument("the rows of Z and Z^2 must contain j");
     }
@@ -236,15 +240,16 @@ sample_first_exterior_counts(const Rates &rates, const subnetwork<State> &D,
 
 // u = Z^T rho
 template <typename Factor>
-[[nodiscard]] num::vec<real> occupation_times(const Factor &Z, const num::vec<real> &rho) {
+[[nodiscard]] num::vec<real>
+occupation_times(const Factor &Z, const num::vec<real> &rho) {
     return num::solve(num::transpose(Z), rho);
 }
 
 // Apply one population sweep to D using the selected factorization regime.
 template <typename State, detail::oracle<State> Rates, typename RNG>
-[[nodiscard]] unordered_map<State, idx>
-sample_boundary_counts(const Rates &rates, const subnetwork<State> &D, const num::vec<real> &rho,
-                       idx walkers, regime solver, RNG &random) {
+[[nodiscard]] unordered_map<State, idx> sample_boundary_counts(
+    const Rates &rates, const subnetwork<State> &D, const num::vec<real> &rho,
+    idx walkers, regime solver, RNG &random) {
     if (rho.size() != D.size()) {
         throw std::invalid_argument("rho must have one entry per subnetwork state");
     }

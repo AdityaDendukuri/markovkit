@@ -40,8 +40,9 @@ struct trajectory {
 
 // Gillespie's direct method, from time 0 to final_time or until max_jumps jumps
 template <markov_model Model, std::uniform_random_bit_generator Rng>
-trajectory gillespie(const Model &model, state x, real final_time, Rng &random,
-                     idx max_jumps = std::numeric_limits<idx>::max()) {
+trajectory gillespie(
+    const Model &model, state x, real final_time, Rng &random,
+    idx max_jumps = std::numeric_limits<idx>::max()) {
     trajectory path{{0.0}, {x}};
     real t = 0.0;
     array<real> rates;
@@ -80,8 +81,9 @@ struct leap_options {
 
 // Poisson tau-leaping: each transition fires a Poisson number of times per leap
 template <markov_model Model, std::uniform_random_bit_generator Rng>
-trajectory tau_leaping(const Model &model, state x, real final_time, Rng &random,
-                       leap_options options = {}) {
+trajectory tau_leaping(
+    const Model &model, state x, real final_time, Rng &random,
+    leap_options options = {}) {
     trajectory path{{0.0}, {x}};
     real t = 0.0;
     while (t < final_time) {
@@ -93,8 +95,9 @@ trajectory tau_leaping(const Model &model, state x, real final_time, Rng &random
         if (!(total > 0.0)) {
             break;
         }
-        real dt = options.step > 0.0 ? options.step
-                                     : std::max(options.min_step, options.epsilon / total);
+        real dt = options.step > 0.0
+                      ? options.step
+                      : std::max(options.min_step, options.epsilon / total);
         dt = std::min(dt, final_time - t);
         t += dt;
 

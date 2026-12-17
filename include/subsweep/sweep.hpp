@@ -15,6 +15,10 @@
 
 namespace subsweep {
 
+// states where a sweep enters the subnetwork, each with its weight
+template <typename State>
+using entrance_list = array<std::pair<State, real>>;
+
 // the computational regime of Z = R^{-1} (Section 4 of the paper)
 enum class regime {
     // block when the chain has levels, sparse otherwise
@@ -52,15 +56,17 @@ struct sweep_settings {
     // Stop a population calculation below this entrance mass.
     real negligible_mass = 0.0;
 
-    [[nodiscard]] idx walker_count() const { return walkers == 0 ? capacity : walkers; }
+    idx walker_count() const { return walkers == 0 ? capacity : walkers; }
 };
 
 // the representation of Z = R^{-1} that `compute_Z` returns
 template <typename ComputeZ, typename State>
-using factor_of = std::invoke_result_t<ComputeZ &, const subnetwork<State> &, std::nullptr_t>;
+using factor_of =
+    std::invoke_result_t<ComputeZ &, const subnetwork<State> &, std::nullptr_t>;
 
 template <typename Factor, typename State, typename ComputeZ>
-void update_factor(std::optional<Factor> &Z, const subnetwork<State> &D, ComputeZ &compute_Z) {
+void update_factor(
+    std::optional<Factor> &Z, const subnetwork<State> &D, ComputeZ &compute_Z) {
     const Factor *previous = Z ? &*Z : nullptr;
     Z = compute_Z(D, previous);
 }
@@ -74,7 +80,7 @@ decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
     switch (chosen) {
     case regime::dense:
         if constexpr (requires(const Rates &r, const State &x) {
-                          {r.stationary_weight(x)}->std::convertible_to<real>;
+                          { r.stationary_weight(x) } -> std::convertible_to<real>;
                       }) {
             return run([&rates](const subnetwork<State> &D, auto previous) {
                 num::vec<real> h(D.size());
@@ -91,7 +97,8 @@ decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
     case regime::block:
         if constexpr (leveled_oracle<Rates, State>) {
             return run([](const subnetwork<State> &D, auto previous) {
-                return num::lu(D.matrix(), num::blocks(D.levels()), previous, D.changed());
+                return num::lu(
+                    D.matrix(), num::blocks(D.levels()), previous, D.changed());
             });
         } else {
             throw std::invalid_argument("the block regime needs a chain with levels");
@@ -103,15 +110,17 @@ decltype(auto) with_regime(regime chosen, const Rates &rates, Run &&run) {
                 for (idx i = 0; i < D.size(); ++i) {
                     h[i] = std::sqrt(rates.stationary_weight(D.state(i)));
                 }
-                return num::cholesky(D.matrix(), num::blocks(D.levels()), h, previous, D.changed());
+                return num::cholesky(
+                    D.matrix(), num::blocks(D.levels()), h, previous, D.changed());
             });
         } else {
             throw std::invalid_argument(
                 "the block-Cholesky regime needs level(x) and stationary_weight(x)");
         }
     default:
-        return run(
-            [](const subnetwork<State> &D, auto) { return num::lu(D.matrix(), num::sparse); });
+        return run([](const subnetwork<State> &D, auto) {
+            return num::lu(D.matrix(), num::sparse);
+        });
     }
 }
 

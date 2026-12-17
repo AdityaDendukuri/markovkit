@@ -8,14 +8,16 @@ using namespace markovkit;
 namespace {
 
 reaction_network birth_death(real birth, real death) {
-    return {{{{1}, [=](const state &) { return birth; }},
-             {{-1}, [=](const state &x) { return death * x[0]; }}}};
+    return {{{{1}, [=](const state &) { return birth; }}, {{-1}, [=](const state &x) {
+                                                               return death * x[0];
+                                                           }}}};
 }
 
 void test_transitions() {
-    const reaction_network model{{{{1}, [](const state &) { return 2.0; }},
-                                  {{-1}, [](const state &) { return -1.0; }},
-                                  {{-4}, [](const state &) { return 1.0; }}}};
+    const reaction_network model{
+        {{{1}, [](const state &) { return 2.0; }},
+         {{-1}, [](const state &) { return -1.0; }},
+         {{-4}, [](const state &) { return 1.0; }}}};
     const auto jumps = model.transitions({3});
     check::that(jumps.size() == 1, "nonpositive rates and negative counts are skipped");
     check::that(jumps[0].to == state{4} && jumps[0].rate == 2.0, "the birth is listed");
@@ -53,7 +55,8 @@ void test_jump_limit_and_custom_rng() {
     std::mt19937_64 random(12345);
     const auto path = gillespie(model, {0}, 100.0, random, 5);
     check::that(path.states.size() == 6, "five jumps after the initial state");
-    check::that(path.times.back() < 100.0, "a path cut at max_jumps ends at its last jump");
+    check::that(
+        path.times.back() < 100.0, "a path cut at max_jumps ends at its last jump");
 }
 
 void test_trajectory_helpers() {

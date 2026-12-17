@@ -27,14 +27,16 @@ struct reaction_network {
     array<reaction<Species>> reactions;
     Level level_of{};
 
-    [[nodiscard]] std::tuple<real, array<std::pair<idx, real>>, array<std::pair<idx, real>>>
-    add_to_subnetwork(const state<Species> &x, const subnetwork<state<Species>> &D) const {
+    [[nodiscard]] std::tuple<
+        real, array<std::pair<idx, real>>, array<std::pair<idx, real>>>
+    add_to_subnetwork(
+        const state<Species> &x, const subnetwork<state<Species>> &D) const {
         return std::tuple{total_rate(x), outgoing(x, D), incoming(x, D)};
     }
 
-    [[nodiscard]] state<Species> sample_exterior(const state<Species> &x, idx,
-                                                 const subnetwork<state<Species>> &D,
-                                                 num::rng &random) const {
+    [[nodiscard]] state<Species> sample_exterior(
+        const state<Species> &x, idx, const subnetwork<state<Species>> &D,
+        num::rng &random) const {
         array<state<Species>> boundary;
         array<real> weight;
         for (auto &[y, rate] : transitions(x)) {
@@ -62,13 +64,14 @@ struct reaction_network {
         return result;
     }
 
-    [[nodiscard]] idx level(const state<Species> &x) const
-        requires(!std::same_as<Level, no_level>) {
+    idx level(const state<Species> &x) const
+        requires(!std::same_as<Level, no_level>)
+    {
         return static_cast<idx>(level_of(x));
     }
 
   private:
-    [[nodiscard]] real total_rate(const state<Species> &x) const {
+    real total_rate(const state<Species> &x) const {
         real total = 0.0;
         for (const reaction<Species> &r : reactions) {
             if (auto y = shifted(x, r.change, 1)) {
@@ -80,8 +83,8 @@ struct reaction_network {
         return total;
     }
 
-    [[nodiscard]] array<std::pair<idx, real>> outgoing(const state<Species> &x,
-                                                       const subnetwork<state<Species>> &D) const {
+    [[nodiscard]] array<std::pair<idx, real>>
+    outgoing(const state<Species> &x, const subnetwork<state<Species>> &D) const {
         array<std::pair<idx, real>> rates;
         for (const reaction<Species> &r : reactions) {
             if (auto y = shifted(x, r.change, 1)) {
@@ -95,8 +98,8 @@ struct reaction_network {
         return rates;
     }
 
-    [[nodiscard]] array<std::pair<idx, real>> incoming(const state<Species> &x,
-                                                       const subnetwork<state<Species>> &D) const {
+    [[nodiscard]] array<std::pair<idx, real>>
+    incoming(const state<Species> &x, const subnetwork<state<Species>> &D) const {
         array<std::pair<idx, real>> rates;
         for (const reaction<Species> &r : reactions) {
             if (auto w = shifted(x, r.change, -1)) {
@@ -111,7 +114,7 @@ struct reaction_network {
     }
 
     // the rate of r at a state where it can fire
-    [[nodiscard]] static real propensity(const reaction<Species> &r, const state<Species> &x) {
+    static real propensity(const reaction<Species> &r, const state<Species> &x) {
         real rate = r.rate(x);
         if (!(rate >= 0.0)) {
             throw std::invalid_argument("a reaction rate is negative or not a number");

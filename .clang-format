@@ -1,12 +1,13 @@
 BasedOnStyle: LLVM
-Standard: c++17
+Standard: c++20
 Language: Cpp
 IndentWidth: 4
 TabWidth: 4
 UseTab: Never
 BreakBeforeBraces: Attach
 BreakTemplateDeclarations: Yes
-ColumnLimit: 100
+ColumnLimit: 90
+AlignAfterOpenBracket: AlwaysBreak
 PointerAlignment: Right
 SpacesBeforeTrailingComments: 1
 SpaceBeforeParens: ControlStatements

@@ -25,8 +25,10 @@ class generator {
     };
 
     template <state_space Space, markov_model Model>
-    generator(const Space &space, const Model &model, boundary leaks = boundary::absorbing)
-        : first_(space.size() + 1, 0), exit_(space.size(), 0.0), leak_(space.size(), 0.0) {
+    generator(
+        const Space &space, const Model &model, boundary leaks = boundary::absorbing)
+        : first_(space.size() + 1, 0), exit_(space.size(), 0.0),
+          leak_(space.size(), 0.0) {
         for (idx j = 0; j < space.size(); ++j) {
             for (const auto &[y, rate] : model.transitions(space[j])) {
                 if (auto i = space.find(y)) {
@@ -43,20 +45,20 @@ class generator {
         }
     }
 
-    [[nodiscard]] idx rows() const { return exit_.size(); }
-    [[nodiscard]] idx cols() const { return exit_.size(); }
-    [[nodiscard]] idx n_jumps() const { return jumps_.size(); }
+    idx rows() const { return exit_.size(); }
+    idx cols() const { return exit_.size(); }
+    idx n_jumps() const { return jumps_.size(); }
 
     // the jumps out of state j that stay in the space
-    [[nodiscard]] view<const jump> jumps(idx j) const {
+    view<const jump> jumps(idx j) const {
         return {jumps_.data() + first_[j], first_[j + 1] - first_[j]};
     }
 
     // -Q_jj for each state j
-    [[nodiscard]] const array<real> &exit_rates() const { return exit_; }
+    const array<real> &exit_rates() const { return exit_; }
 
     // the rate from each state to states outside the space
-    [[nodiscard]] const array<real> &leak_rates() const { return leak_; }
+    const array<real> &leak_rates() const { return leak_; }
 
     // y = Q x
     void apply(const vec<real> &x, vec<real> &y) const {
@@ -120,11 +122,13 @@ class shifted_generator {
 
     shifted_generator(const generator &Q, real shift) : Q_(&Q), shift_(shift) {}
 
-    [[nodiscard]] idx rows() const { return Q_->rows(); }
-    [[nodiscard]] idx cols() const { return Q_->cols(); }
-    [[nodiscard]] real shift() const { return shift_; }
+    idx rows() const { return Q_->rows(); }
+    idx cols() const { return Q_->cols(); }
+    real shift() const { return shift_; }
 
-    void apply(const vec<real> &x, vec<real> &y) const { Q_->apply_shifted(shift_, x, y); }
+    void apply(const vec<real> &x, vec<real> &y) const {
+        Q_->apply_shifted(shift_, x, y);
+    }
     [[nodiscard]] num::spmat matrix() const { return Q_->characteristic_matrix(shift_); }
 
   private:

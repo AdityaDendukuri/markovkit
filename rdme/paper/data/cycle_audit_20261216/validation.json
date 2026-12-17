@@ -1,0 +1,11 @@
+{
+  "production_source_sha256": "b1ef4afc9c254f2a7c635d8a04c9f527909ae4ede48b3b6526f99466ff0cffec",
+  "reference_test_sha256": "f49c254d32fd92427330a7fc8b804ced33bc49cfbd99a33538c8a621b302b7d0",
+  "reference_binary_sha256": "b3053455d18f9f8a8d25cc0b7052b630de6ffe7454e95bb8073f14b1d130dfae",
+  "whole_sweep_binary_sha256": "71e785de53f98dcc346e2940d2ee1a012277f35904434a0be0cfcf01e2654afc",
+  "configurations": 216,
+  "cycles_per_configuration": 3,
+  "cycle_comparisons": 648,
+  "max_scaled_cycle_difference": 1.1213252548714081e-14,
+  "production_solver_changed": false
+}

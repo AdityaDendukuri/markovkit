@@ -1,13 +1,14 @@
 # Transfer sparsity plots
 
-These data are exported from `cpp/rdme_full_multigrid.cpp`, using the
+These data were exported from `cpp/rdme_full_multigrid.cpp` (since removed), using the
 four-voxel, cap-40 hierarchy of the recorded Schlogl relaxation comparison
 in `paper/data/full_multigrid/block_schlogl_v4_k40_block-ilu_s1.csv`.
 The transfers are independent of the relaxation choice and time step.
 No time integration or timing experiment is rerun for these plots.
 
-Run `python3 paper/scripts/plot_transfer_sparsity.py` after rebuilding
-`cpp/build/rdme_full_multigrid`. The script invokes the solver's
+Run `gnuplot paper/figures/rdme_transfer_sparsity.gp` and
+`gnuplot paper/figures/rdme_transfer_population_block.gp` from the `rdme`
+directory to redraw the figures from these files. They were produced with the solver's
 `--transfer-output PREFIX --export-only --check` options. The exported
 arrays are the actual `parent` and `weight` arrays used by multigrid,
 not an independently reconstructed graph or matrix.

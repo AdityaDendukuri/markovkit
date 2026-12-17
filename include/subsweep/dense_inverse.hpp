@@ -19,39 +19,44 @@ using num::view;
 
 class dense_inverse {
   public:
-    dense_inverse(num::mat<real> R, const dense_inverse *previous, view<const idx> changed)
+    dense_inverse(
+        num::mat<real> R, const dense_inverse *previous, view<const idx> changed)
         : R_(std::move(R)) {
         if (!reuse(previous, changed)) {
             rebuild();
         }
     }
 
-    dense_inverse(num::mat<real> R, view<const real> h, const dense_inverse *previous,
-                  view<const idx> changed)
+    dense_inverse(
+        num::mat<real> R, view<const real> h, const dense_inverse *previous,
+        view<const idx> changed)
         : R_(std::move(R)) {
         if (!reuse(previous, changed)) {
             rebuild(h);
         }
     }
 
-    [[nodiscard]] idx size() const { return R_.rows(); }
-    [[nodiscard]] bool reused() const { return reused_; }
-    [[nodiscard]] const num::mat<real> &matrix() const { return Z_; }
+    idx size() const { return R_.rows(); }
+    bool reused() const { return reused_; }
+    const num::mat<real> &matrix() const { return Z_; }
 
-    friend void solve(const dense_inverse &Z, const num::vec<real> &b, num::vec<real> &x) {
+    friend void
+    solve(const dense_inverse &Z, const num::vec<real> &b, num::vec<real> &x) {
         x = num::vec<real>(Z.size(), 0.0);
         num::matvec(Z.Z_, b, x);
     }
 
-    friend void solve(const dense_inverse &Z, const num::mat<real> &B, num::mat<real> &X) {
+    friend void
+    solve(const dense_inverse &Z, const num::mat<real> &B, num::mat<real> &X) {
         X = num::mat<real>(Z.size(), B.cols(), 0.0);
         num::matmul(Z.Z_, B, X);
     }
 
-    friend void solve_transpose(const dense_inverse &Z, const num::vec<real> &b,
-                                num::vec<real> &x) {
+    friend void
+    solve_transpose(const dense_inverse &Z, const num::vec<real> &b, num::vec<real> &x) {
         if (b.size() != Z.size()) {
-            throw std::invalid_argument("dense inverse: right-hand side has the wrong size");
+            throw std::invalid_argument(
+                "dense inverse: right-hand side has the wrong size");
         }
         num::vec<real> result(Z.size(), 0.0);
         for (idx j = 0; j < Z.size(); ++j) {
@@ -62,10 +67,11 @@ class dense_inverse {
         x = std::move(result);
     }
 
-    friend void solve_transpose(const dense_inverse &Z, const num::mat<real> &B,
-                                num::mat<real> &X) {
+    friend void
+    solve_transpose(const dense_inverse &Z, const num::mat<real> &B, num::mat<real> &X) {
         if (B.rows() != Z.size()) {
-            throw std::invalid_argument("dense inverse: right-hand side has the wrong size");
+            throw std::invalid_argument(
+                "dense inverse: right-hand side has the wrong size");
         }
         num::mat<real> result(Z.size(), B.cols(), 0.0);
         num::blas::gemm(1.0, Z.Z_, true, B, false, 0.0, result);
@@ -106,12 +112,14 @@ class dense_inverse {
 
     void rebuild(view<const real> h) {
         if (h.size() != size()) {
-            throw std::invalid_argument("dense inverse: one similarity weight is needed per row");
+            throw std::invalid_argument(
+                "dense inverse: one similarity weight is needed per row");
         }
         num::mat<real> symmetric(size(), size(), 0.0);
         for (idx i = 0; i < size(); ++i) {
             if (!(h[i] > 0.0)) {
-                throw std::invalid_argument("dense inverse: similarity weights must be positive");
+                throw std::invalid_argument(
+                    "dense inverse: similarity weights must be positive");
             }
             for (idx j = 0; j < size(); ++j) {
                 symmetric(i, j) = R_(i, j) * h[i] / h[j];
@@ -119,7 +127,8 @@ class dense_inverse {
         }
         auto factor = num::cholesky(num::assume_spd(symmetric));
         if (!factor.positive_definite) {
-            throw std::runtime_error("dense inverse: symmetrized matrix is not positive definite");
+            throw std::runtime_error(
+                "dense inverse: symmetrized matrix is not positive definite");
         }
         Z_ = num::solve(factor, num::identity(size()));
         for (idx i = 0; i < size(); ++i) {
@@ -137,7 +146,8 @@ class dense_inverse {
         num::mat<real> Q(size(), rank, 0.0);
         for (idx k = 0; k < changed.size(); ++k) {
             if (changed[k] >= size()) {
-                throw std::out_of_range("dense inverse: changed row is outside the matrix");
+                throw std::out_of_range(
+                    "dense inverse: changed row is outside the matrix");
             }
             const idx row = changed[k];
             P(row, k) = 1.0;

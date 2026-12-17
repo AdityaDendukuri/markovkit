@@ -13,9 +13,9 @@ namespace markovkit {
 // a graph of voxels whose edge weights are face transmissibilities
 template <typename Graph>
 concept voxel_graph = requires(const Graph &graph, typename Graph::index_type v) {
-    {graph.n_vertices()}->std::convertible_to<idx>;
-    {graph.neighbors(v).begin()->to}->std::convertible_to<idx>;
-    {graph.neighbors(v).begin()->weight}->std::convertible_to<real>;
+    { graph.n_vertices() } -> std::convertible_to<idx>;
+    { graph.neighbors(v).begin()->to } -> std::convertible_to<idx>;
+    { graph.neighbors(v).begin()->weight } -> std::convertible_to<real>;
 };
 
 // RDME geometry: a molecule of species s jumps from voxel i along edge e at rate
@@ -40,17 +40,17 @@ struct voxel_domain {
     }
 
     // uniform volumes, from a grid that knows its cell volume
-    voxel_domain(Graph g, array<real> species_diffusivities) requires requires(const Graph &grid) {
-        grid.cell_volume();
-    }
-        : voxel_domain(g, array<real>(g.n_vertices(), static_cast<real>(g.cell_volume())),
-                       std::move(species_diffusivities)) {}
+    voxel_domain(Graph g, array<real> species_diffusivities)
+        requires requires(const Graph &grid) { grid.cell_volume(); }
+        : voxel_domain(
+              g, array<real>(g.n_vertices(), static_cast<real>(g.cell_volume())),
+              std::move(species_diffusivities)) {}
 
-    [[nodiscard]] idx n_voxels() const { return graph.n_vertices(); }
-    [[nodiscard]] idx n_species() const { return diffusivities.size(); }
+    idx n_voxels() const { return graph.n_vertices(); }
+    idx n_species() const { return diffusivities.size(); }
 
     template <typename Edge>
-    [[nodiscard]] real jump_rate(idx species, idx from, const Edge &edge) const {
+    real jump_rate(idx species, idx from, const Edge &edge) const {
         return diffusivities[species] * static_cast<real>(edge.weight) / volumes[from];
     }
 };
@@ -73,11 +73,9 @@ struct reaction_diffusion {
     voxel_domain<Graph> domain;
     array<local_reaction> reactions;
 
-    [[nodiscard]] idx n_voxels() const { return domain.n_voxels(); }
-    [[nodiscard]] idx n_species() const { return domain.n_species(); }
-    [[nodiscard]] idx index(idx voxel, idx species) const {
-        return (voxel * n_species()) + species;
-    }
+    idx n_voxels() const { return domain.n_voxels(); }
+    idx n_species() const { return domain.n_species(); }
+    idx index(idx voxel, idx species) const { return (voxel * n_species()) + species; }
 
     [[nodiscard]] array<transition> transitions(const state &x) const {
         array<transition> result;
@@ -119,6 +117,7 @@ struct reaction_diffusion {
 };
 
 template <typename Graph>
-reaction_diffusion(voxel_domain<Graph>, array<local_reaction>) -> reaction_diffusion<Graph>;
+reaction_diffusion(voxel_domain<Graph>, array<local_reaction>)
+    -> reaction_diffusion<Graph>;
 
 } // namespace markovkit

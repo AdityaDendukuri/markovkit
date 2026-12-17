@@ -15,11 +15,11 @@ class distribution {
     // the point mass at x
     explicit distribution(const state &x) { add(x, 1.0); }
 
-    [[nodiscard]] idx size() const { return states_.size(); }
-    [[nodiscard]] const state &operator[](idx i) const { return states_[i]; }
-    [[nodiscard]] const array<state> &states() const { return states_; }
-    [[nodiscard]] array<real> &probabilities() { return p_; }
-    [[nodiscard]] const array<real> &probabilities() const { return p_; }
+    idx size() const { return states_.size(); }
+    const state &operator[](idx i) const { return states_[i]; }
+    const array<state> &states() const { return states_; }
+    array<real> &probabilities() { return p_; }
+    const array<real> &probabilities() const { return p_; }
 
     [[nodiscard]] std::optional<idx> find(const state &x) const {
         auto found = index_.find(x);

@@ -10,21 +10,24 @@ int main() {
     const real d_u = 1.0 + (0.1 / 1.1), d_v = 1.0;
 
     const reaction_network model{{
-        {{1, 0}, [=](const state &x) { return alpha + (beta * K3 / (K3 + std::pow(x[1], 3))); }},
+        {{1, 0},
+         [=](const state &x) { return alpha + (beta * K3 / (K3 + std::pow(x[1], 3))); }},
         {{-1, 0}, [=](const state &x) { return d_u * x[0]; }},
-        {{0, 1}, [=](const state &x) { return alpha + (beta * K3 / (K3 + std::pow(x[0], 3))); }},
+        {{0, 1},
+         [=](const state &x) { return alpha + (beta * K3 / (K3 + std::pow(x[0], 3))); }},
         {{0, -1}, [=](const state &x) { return d_v * x[1]; }},
     }};
 
     // absolute pruning keeps the support compact
-    const auto solution = solve_adaptive_fsp(model, {100, 100}, 10.0,
-                                             {.inside = box(500),
-                                              .step_scale = 10.0,
-                                              .prune_fraction = 0.0,
-                                              .flux_tolerance = 0.0,
-                                              .min_probability = 1e-6,
-                                              .layers = 5,
-                                              .save_every = 200});
+    const auto solution = solve_adaptive_fsp(
+        model, {100, 100}, 10.0,
+        {.inside = box(500),
+         .step_scale = 10.0,
+         .prune_fraction = 0.0,
+         .flux_tolerance = 0.0,
+         .min_probability = 1e-6,
+         .layers = 5,
+         .save_every = 200});
     const auto means = solution.means();
 
     array<real> u, v, sizes;

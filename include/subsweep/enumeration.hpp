@@ -6,8 +6,8 @@
 namespace subsweep {
 
 template <typename State, listed_oracle<State> Rates>
-[[nodiscard]] array<State> enumerate_states(const Rates &rates, const array<State> &seeds,
-                                            int depth) {
+[[nodiscard]] array<State>
+enumerate_states(const Rates &rates, const array<State> &seeds, int depth) {
     array<State> states, frontier;
     unordered_set<State> included;
     for (const State &state : seeds) {

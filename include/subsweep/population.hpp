@@ -18,13 +18,14 @@ struct population_sweep_result {
     array<State> states;
     idx initial_row = 0;
 
-    [[nodiscard]] idx sweeps() const { return transforms.size(); }
+    idx sweeps() const { return transforms.size(); }
 };
 
-template <typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ>
-[[nodiscard]] population_sweep_result<State>
-sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD select_D,
-                 ComputeZ compute_Z, idx walkers, real negligible_mass, unsigned seed) {
+template <
+    typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ>
+[[nodiscard]] population_sweep_result<State> sweep_population(
+    const Rates &rates, const State &initial, idx sweeps, SelectD select_D,
+    ComputeZ compute_Z, idx walkers, real negligible_mass, unsigned seed) {
     if (sweeps == 0) {
         throw std::invalid_argument("population subsweep needs a positive sweep count");
     }
@@ -53,7 +54,7 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
 
     for (idx sweep = 0; sweep < sweeps; ++sweep) {
         // The entrances are the sampled boundary law of the preceding sweep.
-        array<std::pair<State, real>> entrances;
+        entrance_list<State> entrances;
         real total = 0.0;
         for (const auto &[state, mass] : rho) {
             entrances.push_back({state, mass});
@@ -72,7 +73,8 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
         for (const auto &[x, weight] : entrances) {
             auto i = D.find(x);
             if (!i) {
-                throw std::invalid_argument("each entrance must belong to the subnetwork");
+                throw std::invalid_argument(
+                    "each entrance must belong to the subnetwork");
             }
             rho_D[*i] += weight / total;
         }
@@ -96,8 +98,8 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
                     }
                 }
             }
-            sequence.transforms.back().T =
-                num::spmat::from_triplets(D.size(), previous.size(), rows, columns, values);
+            sequence.transforms.back().T = num::spmat::from_triplets(
+                D.size(), previous.size(), rows, columns, values);
         } else {
             sequence.initial_row = *D.find(initial);
         }
@@ -114,7 +116,8 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
         unordered_map<State, idx> first_exterior =
             sample_first_exterior_counts(rates, D, last_interior, random);
 
-        // sampled_mass / exact_mass carries the empirical population at every Laplace node
+        // sampled_mass / exact_mass carries the empirical population at every Laplace
+        // node
         real exact_total = 0.0;
         for (idx j = 0; j < D.size(); ++j) {
             exact_total += u[j] * w[j];
@@ -139,26 +142,27 @@ sweep_population(const Rates &rates, const State &initial, idx sweeps, SelectD s
 
 // Retain walker counts through `sweeps` successive subnetworks.
 template <typename State, detail::oracle<State> Rates>
-[[nodiscard]] population_sweep_result<State>
-subsweep_population(const Rates &rates, const State &initial, idx sweeps,
-                    const sweep_settings &settings = {}) {
+[[nodiscard]] population_sweep_result<State> subsweep_population(
+    const Rates &rates, const State &initial, idx sweeps,
+    const sweep_settings &settings = {}) {
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
-        return sweep_population(rates, initial, sweeps,
-                                capacity_selection<State>(rates, settings, false), compute_Z,
-                                settings.walker_count(), settings.negligible_mass, settings.seed);
+        return sweep_population(
+            rates, initial, sweeps, capacity_selection<State>(rates, settings, false),
+            compute_Z, settings.walker_count(), settings.negligible_mass, settings.seed);
     });
 }
 
 // Begin with a supplied finite subnetwork, then select later subnetworks from
 // the sampled entrances using `settings`.
 template <typename State, detail::oracle<State> Rates>
-[[nodiscard]] population_sweep_result<State>
-subsweep_population(const Rates &rates, const State &initial, idx sweeps,
-                    array<State> initial_subnetwork, const sweep_settings &settings = {}) {
+[[nodiscard]] population_sweep_result<State> subsweep_population(
+    const Rates &rates, const State &initial, idx sweeps, array<State> initial_subnetwork,
+    const sweep_settings &settings = {}) {
     auto select_D = [select = capacity_selection<State>(rates, settings, false),
                      initial_subnetwork = std::move(initial_subnetwork), first = true](
-                        const array<std::pair<State, real>> &entrances,
-                        const subnetwork<State> *previous, const num::vec<real> *u) mutable {
+                        const entrance_list<State> &entrances,
+                        const subnetwork<State> *previous,
+                        const num::vec<real> *u) mutable {
         if (first) {
             first = false;
             return std::move(initial_subnetwork);
@@ -166,19 +170,22 @@ subsweep_population(const Rates &rates, const State &initial, idx sweeps,
         return select(entrances, previous, u);
     };
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
-        return sweep_population(rates, initial, sweeps, select_D, compute_Z,
-                                settings.walker_count(), settings.negligible_mass, settings.seed);
+        return sweep_population(
+            rates, initial, sweeps, select_D, compute_Z, settings.walker_count(),
+            settings.negligible_mass, settings.seed);
     });
 }
 
 // the density at the contour `nodes`
 template <typename State>
-[[nodiscard]] distribution<State>
-reconstruct_density(const population_sweep_result<State> &sequence,
-                    view<const num::contour_node> nodes, bool normalize = true) {
-    array<num::vec<real>> local = inverse_laplace(sequence.transforms, sequence.initial_row, nodes);
+[[nodiscard]] distribution<State> reconstruct_density(
+    const population_sweep_result<State> &sequence, view<const num::contour_node> nodes,
+    bool normalize = true) {
+    array<num::vec<real>> local =
+        inverse_laplace(sequence.transforms, sequence.initial_row, nodes);
     // sum each state's contributions over the sweeps, then clip and normalize once
-    distribution<State> result{sequence.states, num::vec<real>(sequence.states.size(), 0.0)};
+    distribution<State> result{
+        sequence.states, num::vec<real>(sequence.states.size(), 0.0)};
     for (idx sweep = 0; sweep < local.size(); ++sweep) {
         for (idx i = 0; i < local[sweep].size(); ++i) {
             result.probability[sequence.global_state[sweep][i]] += local[sweep][i];

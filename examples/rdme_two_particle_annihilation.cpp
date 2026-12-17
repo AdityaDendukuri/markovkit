@@ -1,9 +1,10 @@
-// diffusing A + B -> nothing: Laplace transform of the annihilation time via resolvent solves
+// diffusing A + B -> nothing: Laplace transform of the annihilation time via resolvent
+// solves
 #include "core/types.hpp"
 #include "linear/expv/expv.hpp"
 #include "linear/solvers/gmres.hpp"
-#include "plot/plot.hpp"
 #include "markovkit.hpp"
+#include "plot/plot.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -60,15 +61,18 @@ double milliseconds(clock::time_point begin, clock::time_point end) {
 // A + B -> nothing at rate k a b / V, with both species diffusing on a grid
 template <std::size_t D>
 reaction_diffusion<grid<D>> annihilation(grid<D> cells, double diffusivity, double k) {
-    return {voxel_domain(std::move(cells), {diffusivity, diffusivity}),
-            {{{-1, -1}, [=](view<const int> n, real volume) { return k * n[0] * n[1] / volume; }}}};
+    return {
+        voxel_domain(std::move(cells), {diffusivity, diffusivity}),
+        {{{-1, -1},
+          [=](view<const int> n, real volume) { return k * n[0] * n[1] / volume; }}}};
 }
 
 template <typename Preconditioner, typename System>
-observation solve(const System &system, const Preconditioner &preconditioner, const num::vec<double> &rhs,
-                  num::idx vacuum, num::idx joint_begin, num::idx joint_end, double shift,
-                  const num::vec<double> &reaction_rates, const num::gmres_options &options,
-                  double setup_ms, std::size_t levels) {
+observation solve(
+    const System &system, const Preconditioner &preconditioner,
+    const num::vec<double> &rhs, num::idx vacuum, num::idx joint_begin,
+    num::idx joint_end, double shift, const num::vec<double> &reaction_rates,
+    const num::gmres_options &options, double setup_ms, std::size_t levels) {
     num::vec<double> solution(system.rows(), 0.0);
     const auto begin = clock::now();
     const auto result = num::gmres(system, preconditioner, rhs, solution, options);
@@ -81,21 +85,23 @@ observation solve(const System &system, const Preconditioner &preconditioner, co
         laplace_transform += reaction_rates[state] * solution[state];
     }
     const double vacuum_transform = shift * solution[vacuum];
-    return {result,
-            setup_ms,
-            milliseconds(begin, end),
-            laplace_transform,
-            vacuum_transform,
-            survival_transform,
-            std::abs(laplace_transform + shift * survival_transform - 1.0),
-            std::abs(laplace_transform - vacuum_transform),
-            levels};
+    return {
+        result,
+        setup_ms,
+        milliseconds(begin, end),
+        laplace_transform,
+        vacuum_transform,
+        survival_transform,
+        std::abs(laplace_transform + shift * survival_transform - 1.0),
+        std::abs(laplace_transform - vacuum_transform),
+        levels};
 }
 
 template <typename System>
-observation solve_plain(const System &system, const num::vec<double> &rhs, num::idx vacuum,
-                        num::idx joint_begin, num::idx joint_end, double shift,
-                        const num::vec<double> &reaction_rates, const num::gmres_options &options) {
+observation solve_plain(
+    const System &system, const num::vec<double> &rhs, num::idx vacuum,
+    num::idx joint_begin, num::idx joint_end, double shift,
+    const num::vec<double> &reaction_rates, const num::gmres_options &options) {
     num::vec<double> solution(system.rows(), 0.0);
     const auto begin = clock::now();
     const auto result = num::gmres(system, rhs, solution, options);
@@ -108,35 +114,41 @@ observation solve_plain(const System &system, const num::vec<double> &rhs, num::
         laplace_transform += reaction_rates[state] * solution[state];
     }
     const double vacuum_transform = shift * solution[vacuum];
-    return {result,
-            0.0,
-            milliseconds(begin, end),
-            laplace_transform,
-            vacuum_transform,
-            survival_transform,
-            std::abs(laplace_transform + shift * survival_transform - 1.0),
-            std::abs(laplace_transform - vacuum_transform),
-            0};
+    return {
+        result,
+        0.0,
+        milliseconds(begin, end),
+        laplace_transform,
+        vacuum_transform,
+        survival_transform,
+        std::abs(laplace_transform + shift * survival_transform - 1.0),
+        std::abs(laplace_transform - vacuum_transform),
+        0};
 }
 
-void emit(const benchmark_case &problem, num::idx voxels, num::idx states,
-          std::string_view initial_condition, double initial_separation, std::string_view method,
-          const observation &observation, double reference_transform, double generator_setup_ms) {
+void emit(
+    const benchmark_case &problem, num::idx voxels, num::idx states,
+    std::string_view initial_condition, double initial_separation,
+    std::string_view method, const observation &observation, double reference_transform,
+    double generator_setup_ms) {
     const double transform_difference =
-        observation.solver.converged ? std::abs(observation.laplace_transform - reference_transform)
-                                     : std::numeric_limits<double>::quiet_NaN();
-    std::cout << problem.dimension << ',' << problem.cells_per_axis << ',' << voxels << ','
-              << states << ',' << initial_condition << ',' << initial_separation << ','
-              << problem.diffusivity << ',' << problem.reaction_rate << ',' << problem.shift << ','
-              << method << ',' << observation.levels << ',' << generator_setup_ms << ','
-              << observation.setup_ms << ',' << observation.solve_ms << ','
-              << observation.solver.iterations << ',' << observation.solver.residual << ','
-              << observation.solver.converged << ',' << observation.laplace_transform << ','
-              << observation.vacuum_transform << ',' << observation.survival_transform << ','
+        observation.solver.converged
+            ? std::abs(observation.laplace_transform - reference_transform)
+            : std::numeric_limits<double>::quiet_NaN();
+    std::cout << problem.dimension << ',' << problem.cells_per_axis << ',' << voxels
+              << ',' << states << ',' << initial_condition << ',' << initial_separation
+              << ',' << problem.diffusivity << ',' << problem.reaction_rate << ','
+              << problem.shift << ',' << method << ',' << observation.levels << ','
+              << generator_setup_ms << ',' << observation.setup_ms << ','
+              << observation.solve_ms << ',' << observation.solver.iterations << ','
+              << observation.solver.residual << ',' << observation.solver.converged << ','
+              << observation.laplace_transform << ',' << observation.vacuum_transform
+              << ',' << observation.survival_transform << ','
               << observation.identity_error << ',' << observation.vacuum_flux_error << ','
               << transform_difference << '\n';
     plot_records.push_back(
-        {problem, states, std::string(initial_condition), std::string(method), observation});
+        {problem, states, std::string(initial_condition), std::string(method),
+         observation});
 }
 
 template <typename XValue, typename YValue, typename Select>
@@ -160,17 +172,21 @@ void save_transform_plot() {
                 [](const plot_record &record) {
                     return static_cast<double>(record.problem.cells_per_axis);
                 },
-                [](const plot_record &record) { return record.observation.laplace_transform; },
+                [](const plot_record &record) {
+                    return record.observation.laplace_transform;
+                },
                 [=](const plot_record &record) {
                     return record.method == "multigrid" &&
                            record.initial_condition == initial_condition &&
                            record.problem.dimension == dimension &&
                            record.problem.diffusivity == 1.0 &&
-                           record.problem.reaction_rate == 1.0 && record.problem.shift == 0.5;
+                           record.problem.reaction_rate == 1.0 &&
+                           record.problem.shift == 0.5;
                 });
         }
-        num::plt::title(initial_condition == "colocated" ? "Initially colocated"
-                                                         : "Initially separated");
+        num::plt::title(
+            initial_condition == "colocated" ? "Initially colocated"
+                                             : "Initially separated");
         num::plt::xlabel("cells per axis");
         num::plt::ylabel("E[exp(-s T)], s = 0.5");
         num::plt::semilogx();
@@ -188,7 +204,9 @@ void save_solver_plot() {
         for (int dimension : {1, 2, 3}) {
             add_plot_series(
                 std::to_string(dimension) + "D",
-                [](const plot_record &record) { return static_cast<double>(record.states); },
+                [](const plot_record &record) {
+                    return static_cast<double>(record.states);
+                },
                 [](const plot_record &record) {
                     return static_cast<double>(record.observation.solver.iterations);
                 },
@@ -197,10 +215,12 @@ void save_solver_plot() {
                            record.initial_condition == "opposite_corners" &&
                            record.problem.dimension == dimension &&
                            record.problem.diffusivity == 1.0 &&
-                           record.problem.reaction_rate == 1.0 && record.problem.shift == 0.5;
+                           record.problem.reaction_rate == 1.0 &&
+                           record.problem.shift == 0.5;
                 });
         }
-        num::plt::title(method == "plain" ? "Plain GMRES" : "Multigrid-preconditioned GMRES");
+        num::plt::title(
+            method == "plain" ? "Plain GMRES" : "Multigrid-preconditioned GMRES");
         num::plt::xlabel("configuration-space states");
         num::plt::ylabel("GMRES iterations");
         num::plt::loglog();
@@ -264,8 +284,9 @@ void save_configuration_density_plot() {
     const auto render = [&](int rows, int columns, const std::string &filename) {
         num::plt::subplot(rows, columns);
         for (std::size_t snapshot = 0; snapshot < times.size(); ++snapshot) {
-            num::plt::heatmap(densities[snapshot], static_cast<int>(cells), spacing, 0.0,
-                              color_max[snapshot]);
+            num::plt::heatmap(
+                densities[snapshot], static_cast<int>(cells), spacing, 0.0,
+                color_max[snapshot]);
             num::plt::colormap(
                 "defined (0 '#440154', 0.33 '#31688e', 0.66 '#35b779', 1 '#fde725')");
             std::ostringstream title;
@@ -287,8 +308,9 @@ void save_plots() {
     save_transform_plot();
     save_solver_plot();
     save_configuration_density_plot();
-    std::cerr << "saved rdme_annihilation_transform.png, rdme_annihilation_multigrid.png, "
-                 "rdme_annihilation_density.png, and rdme_annihilation_density_wide.png\n";
+    std::cerr
+        << "saved rdme_annihilation_transform.png, rdme_annihilation_multigrid.png, "
+           "rdme_annihilation_density.png, and rdme_annihilation_density_wide.png\n";
 }
 
 template <std::size_t D>
@@ -297,8 +319,8 @@ void run_case(const benchmark_case &problem) {
     dimensions.fill(problem.cells_per_axis);
     num::static_array<double, D> spacing{};
     spacing.fill(1.0 / static_cast<double>(problem.cells_per_axis));
-    const auto model =
-        annihilation(grid<D>(dimensions, spacing), problem.diffusivity, problem.reaction_rate);
+    const auto model = annihilation(
+        grid<D>(dimensions, spacing), problem.diffusivity, problem.reaction_rate);
     const idx voxels = model.n_voxels();
 
     const auto generator_begin = clock::now();
@@ -324,9 +346,10 @@ void run_case(const benchmark_case &problem) {
     const auto multigrid_begin = clock::now();
     const sector_multigrid<D> multigrid(model.domain, box, problem.shift);
     const double multigrid_setup_ms = milliseconds(multigrid_begin, clock::now());
-    const num::gmres_options options{.tolerance = 1e-9,
-                                     .max_iterations = 1000,
-                                     .restart = std::min<idx>(50, Q.rows())};
+    const num::gmres_options options{
+        .tolerance = 1e-9,
+        .max_iterations = 1000,
+        .restart = std::min<idx>(50, Q.rows())};
 
     for (const bool separated : {false, true}) {
         state initial(2 * voxels, 0);
@@ -335,22 +358,26 @@ void run_case(const benchmark_case &problem) {
         vec<real> rhs(Q.rows(), 0.0);
         rhs[*box.find(initial)] = 1.0;
 
-        const observation plain = solve_plain(system, rhs, vacuum, joint_begin, joint_end,
-                                              problem.shift, reaction_rates, options);
-        const observation accelerated =
-            solve(system, multigrid, rhs, vacuum, joint_begin, joint_end, problem.shift,
-                  reaction_rates, options, multigrid_setup_ms, multigrid.max_levels());
-        const double reference =
-            plain.solver.converged ? plain.laplace_transform : accelerated.laplace_transform;
+        const observation plain = solve_plain(
+            system, rhs, vacuum, joint_begin, joint_end, problem.shift, reaction_rates,
+            options);
+        const observation accelerated = solve(
+            system, multigrid, rhs, vacuum, joint_begin, joint_end, problem.shift,
+            reaction_rates, options, multigrid_setup_ms, multigrid.max_levels());
+        const double reference = plain.solver.converged ? plain.laplace_transform
+                                                        : accelerated.laplace_transform;
         const double separation =
             separated ? std::sqrt(static_cast<double>(D)) *
                             (1.0 - 1.0 / static_cast<double>(problem.cells_per_axis))
                       : 0.0;
-        const std::string_view initial_condition = separated ? "opposite_corners" : "colocated";
-        emit(problem, voxels, Q.rows(), initial_condition, separation, "plain", plain, reference,
-             generator_setup_ms);
-        emit(problem, voxels, Q.rows(), initial_condition, separation, "multigrid", accelerated,
-             reference, generator_setup_ms);
+        const std::string_view initial_condition =
+            separated ? "opposite_corners" : "colocated";
+        emit(
+            problem, voxels, Q.rows(), initial_condition, separation, "plain", plain,
+            reference, generator_setup_ms);
+        emit(
+            problem, voxels, Q.rows(), initial_condition, separation, "multigrid",
+            accelerated, reference, generator_setup_ms);
     }
 }
 
@@ -415,11 +442,12 @@ int main(int argc, char **argv) {
     }
 
     std::cout << std::setprecision(10);
-    std::cout << "dimension,cells_per_axis,voxels,states,initial_condition,initial_separation,"
-                 "diffusivity,reaction_rate,shift,method,levels,generator_setup_ms,"
-                 "preconditioner_setup_ms,solve_ms,iterations,residual,converged,"
-                 "annihilation_time_laplace_transform,vacuum_transform,survival_transform,"
-                 "probability_identity_error,vacuum_flux_error,absolute_transform_difference\n";
+    std::cout
+        << "dimension,cells_per_axis,voxels,states,initial_condition,initial_separation,"
+           "diffusivity,reaction_rate,shift,method,levels,generator_setup_ms,"
+           "preconditioner_setup_ms,solve_ms,iterations,residual,converged,"
+           "annihilation_time_laplace_transform,vacuum_transform,survival_transform,"
+           "probability_identity_error,vacuum_flux_error,absolute_transform_difference\n";
     for (const benchmark_case &problem : quick ? quick_cases() : paper_cases())
         dispatch(problem);
     if (make_plots)

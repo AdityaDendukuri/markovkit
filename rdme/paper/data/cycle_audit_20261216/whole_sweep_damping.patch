@@ -1,0 +1,22 @@
+--- a/rdme_full_multigrid.cpp
++++ b/rdme_full_multigrid.cpp
+@@ -183,14 +183,16 @@
+         for (Index row = 0; row < rows(); ++row)
+           x[row] += (2./3.)*(b[row]-scratch[row])/value[diagonal[row]];
+       } else {
++        if(omega!=1.)std::copy(x.begin(),x.end(),scratch.begin());
+         for (Index i = 0; i < rows(); ++i) {
+           const Index row = reverse ? rows()-1-i : i;
+           double sum = b[row];
+           for (Index j = ptr[row]; j < ptr[row+1]; ++j)
+             if (column[j] != row) sum -= value[j]*x[column[j]];
+-          const double next = sum/value[diagonal[row]];
+-          x[row] = omega == 1. ? next : x[row] + omega*(next-x[row]);
+-        }
++          x[row] = sum/value[diagonal[row]];
++        }
++        if(omega!=1.)for(Index row=0;row<rows();++row)
++          x[row]=scratch[row]+omega*(x[row]-scratch[row]);
+       }
+     }
+   }

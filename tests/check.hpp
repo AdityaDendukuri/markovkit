@@ -29,14 +29,15 @@ inline void that(bool condition, const std::string &what) {
 }
 
 /// Assert relative agreement, scaled by the larger of |actual|, |expected|, and 1.
-inline void close(double actual, double expected, const std::string &what,
-                  double tolerance = 1e-13) {
+inline void
+close(double actual, double expected, const std::string &what, double tolerance = 1e-13) {
     const double scale = std::max({1.0, std::abs(actual), std::abs(expected)});
     const double relative = std::abs(actual - expected) / scale;
     worst_relative = std::max(worst_relative, relative);
     if (!(relative <= tolerance)) {
-        std::printf("  FAILED  %s: %.17g vs %.17g (relative %.3e)\n", what.c_str(), actual,
-                    expected, relative);
+        std::printf(
+            "  FAILED  %s: %.17g vs %.17g (relative %.3e)\n", what.c_str(), actual,
+            expected, relative);
         ++failures;
     }
 }
@@ -50,8 +51,9 @@ inline void done(const char *name) {
 /// Print the summary and return the process exit status.
 [[nodiscard]] inline int report(const char *suite) {
     if (failures > 0) {
-        std::printf("\n%s: %d check(s) FAILED (worst relative %.3e)\n", suite, failures,
-                    worst_relative);
+        std::printf(
+            "\n%s: %d check(s) FAILED (worst relative %.3e)\n", suite, failures,
+            worst_relative);
         return 1;
     }
     std::printf("\n%s: all checks passed (worst relative %.3e)\n", suite, worst_relative);

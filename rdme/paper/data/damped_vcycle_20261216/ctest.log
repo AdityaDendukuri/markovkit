@@ -1,0 +1,23 @@
+Test project /private/tmp/rdme_smoothing_20261216/build
+    Start  1: rdme_full_multigrid_smoke
+1/9 Test  #1: rdme_full_multigrid_smoke ..............   Passed    0.44 sec
+    Start  2: rdme_full_multigrid_2d
+2/9 Test  #2: rdme_full_multigrid_2d .................   Passed    0.01 sec
+    Start  3: rdme_full_multigrid_3d
+3/9 Test  #3: rdme_full_multigrid_3d .................   Passed    0.01 sec
+    Start  4: rdme_full_multigrid_population_block
+4/9 Test  #4: rdme_full_multigrid_population_block ...   Passed    0.01 sec
+    Start  6: rdme_structured_population_blocks
+5/9 Test  #6: rdme_structured_population_blocks ......   Passed    0.69 sec
+    Start  8: rdme_adaptive_population_fsp
+6/9 Test  #8: rdme_adaptive_population_fsp ...........   Passed    1.53 sec
+    Start 21: damped_gauss_seidel_algebra
+7/9 Test #21: damped_gauss_seidel_algebra ............   Passed    0.14 sec
+    Start 22: rdme_damped_point_gauss_seidel
+8/9 Test #22: rdme_damped_point_gauss_seidel .........   Passed    0.01 sec
+    Start 23: rdme_damped_population_block
+9/9 Test #23: rdme_damped_population_block ...........   Passed    0.01 sec
+
+100% tests passed out of 9
+
+Total Test time (real) =   2.87 sec

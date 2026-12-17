@@ -13,7 +13,6 @@ Checks: >
   readability-identifier-naming,
   modernize-use-nullptr,
   modernize-use-override,
-  modernize-use-nodiscard,
   clang-analyzer-*
 
 WarningsAsErrors: ''

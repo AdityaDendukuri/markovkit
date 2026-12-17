@@ -1,0 +1,18 @@
+{
+  "executable": "/private/tmp/rdme_smoothing_20261216/build/rdme_full_multigrid",
+  "executable_sha256": "5401bf3eb4840a392b6c9cb1f4bcbe9856ed4d151baf43d0bd406a210c52c502",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "python": "3.14.5",
+  "threads": 1,
+  "tolerance": 1e-09,
+  "max_iterations": 1000,
+  "nu": "sweeps before AND after coarse correction on every nonbottom level",
+  "screen_omega": [
+    1.0,
+    0.8,
+    0.6,
+    0.5
+  ],
+  "screen_settings": "V(1,1), V(2,2), and damped V(2,2) with omega=0.8,0.6,0.5",
+  "repeats": 3
+}

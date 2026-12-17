@@ -23,10 +23,9 @@ int main() {
     }};
 
     // sampled expansion keeps the support small; start from the deterministic counts
-    const auto solution = solve_adaptive_fsp(model, {500, 1000, 2000}, 2.0,
-                                             {.inside = box(50000),
-                                              .flux_tolerance = 1.0,
-                                              .sampled_expansion = true});
+    const auto solution = solve_adaptive_fsp(
+        model, {500, 1000, 2000}, 2.0,
+        {.inside = box(50000), .flux_tolerance = 1.0, .sampled_expansion = true});
     const auto means = solution.means();
 
     array<real> x, y, z, sizes;

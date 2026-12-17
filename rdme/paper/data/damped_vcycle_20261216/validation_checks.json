@@ -1,0 +1,12 @@
+{
+  "original_vs_default_vs_explicit_omega1": "bitwise-identical exported probability vectors and identical iteration counts, residual bounds and probability summaries",
+  "invalid_weights_rejected": [
+    "0",
+    "-0.1",
+    "1.1",
+    "nan",
+    "inf"
+  ],
+  "unsupported_smoother_damping_rejected": true,
+  "ctest_passed": 9
+}

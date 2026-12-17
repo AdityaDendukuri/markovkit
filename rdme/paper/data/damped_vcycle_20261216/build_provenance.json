@@ -1,0 +1,9 @@
+{
+  "markovkit_revision": "c113d45c054d7bceeca6c35bb16faeb8570a974d",
+  "numerics_revision": "268c7a9312122b85764339b02265b693d3e2e5b9",
+  "compiler": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "build/rdme_full_multigrid_sha256": "5401bf3eb4840a392b6c9cb1f4bcbe9856ed4d151baf43d0bd406a210c52c502",
+  "build/rdme_original_sha256": "6fd11241bac4bbdee193b85bc7fa50f152341d737145b0bc23131135153874e6",
+  "numerics_build/libnumerics.a_sha256": "15f034b0caf8652b2589ea31ed465d14f9b9ebc4b3eeab76962e95a13914d6ed"
+}

@@ -23,7 +23,7 @@ struct trajectory {
     array<idx> i;
     array<idx> j;
 
-    [[nodiscard]] idx sweeps() const {
+    idx sweeps() const {
         if (states.size() < 2) {
             return 0;
         }
@@ -42,13 +42,15 @@ struct walker_sweep_result {
     array<State> states;
 };
 
-template <typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ>
-[[nodiscard]] walker_sweep_result<State>
-sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_time,
-              SelectD select_D, ComputeZ compute_Z, idx sweep_limit, unsigned seed,
-              bool keep_subnetworks = false) {
+template <
+    typename State, detail::oracle<State> Rates, typename SelectD, typename ComputeZ>
+[[nodiscard]] walker_sweep_result<State> sweep_walkers(
+    const Rates &rates, const State &initial, idx walkers, real final_time,
+    SelectD select_D, ComputeZ compute_Z, idx sweep_limit, unsigned seed,
+    bool keep_subnetworks = false) {
     if (walkers == 0 || !(final_time > 0.0)) {
-        throw std::invalid_argument("walker subsweep needs walkers and a positive final time");
+        throw std::invalid_argument(
+            "walker subsweep needs walkers and a positive final time");
     }
 
     walker_sweep_result<State> sequence;
@@ -84,10 +86,11 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
         // the distinct current states i_1, ..., i_d, weighted by their walker counts
         auto [entrance, entrance_of] = num::group_by(
             active.size(), [&](idx a) -> const State & { return current[active[a]]; });
-        array<std::pair<State, real>> entrances;
+        entrance_list<State> entrances;
         for (idx k = 0; k < entrance.size(); ++k) {
             auto walkers_at_k = std::count(entrance_of.begin(), entrance_of.end(), k);
-            entrances.push_back({entrance[k], static_cast<real>(walkers_at_k) / active.size()});
+            entrances.push_back(
+                {entrance[k], static_cast<real>(walkers_at_k) / active.size()});
         }
 
         const subnetwork<State> *previous_D = D.size() ? &D : nullptr;
@@ -98,7 +101,8 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
             sequence.R.push_back(D.matrix());
             array<idx> &global = sequence.global_state.emplace_back();
             for (idx row = 0; row < D.size(); ++row) {
-                auto [entry, added] = global_row.emplace(D.state(row), sequence.states.size());
+                auto [entry, added] =
+                    global_row.emplace(D.state(row), sequence.states.size());
                 if (added) {
                     sequence.states.push_back(D.state(row));
                 }
@@ -111,7 +115,8 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
         for (idx k = 0; k < entrance.size(); ++k) {
             auto i = D.find(entrance[k]);
             if (!i) {
-                throw std::invalid_argument("each entrance must belong to the subnetwork");
+                throw std::invalid_argument(
+                    "each entrance must belong to the subnetwork");
             }
             E(*i, k) = 1.0;
         }
@@ -138,17 +143,20 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
         }
 
         for (idx a = 0; a < active.size(); ++a) {
-            // Sample the last interior state and add its conditional expected sweep duration.
+            // Sample the last interior state and add its conditional expected sweep
+            // duration.
             idx walker = active[a];
             idx k = entrance_of[a];
-            idx j = sample_last_interior_state(last_interior_probabilities[k], random[walker]);
+            idx j = sample_last_interior_state(
+                last_interior_probabilities[k], random[walker]);
             if (keep_subnetworks) {
                 trajectories[walker].subnetwork.push_back(sequence.R.size() - 1);
                 trajectories[walker].i.push_back(*D.find(entrance[k]));
                 trajectories[walker].j.push_back(j);
             }
             real expected_duration = V(j, k) / U(j, k);
-            if (!(expected_duration > 0.0) || time[walker] + expected_duration >= final_time) {
+            if (!(expected_duration > 0.0) ||
+                time[walker] + expected_duration >= final_time) {
                 time[walker] = final_time;
                 continue;
             }
@@ -163,7 +171,8 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
 
     // close each trajectory that stopped before the final time without reaching the limit
     for (idx walker = 0; walker < walkers; ++walker) {
-        if (sweep_count[walker] < sweep_limit && trajectories[walker].times.back() < final_time) {
+        if (sweep_count[walker] < sweep_limit &&
+            trajectories[walker].times.back() < final_time) {
             trajectories[walker].times.push_back(final_time);
             trajectories[walker].states.push_back(trajectories[walker].states.back());
         }
@@ -173,13 +182,14 @@ sweep_walkers(const Rates &rates, const State &initial, idx walkers, real final_
 
 // Retain `walkers` individual state sequences from `initial` until `final_time`.
 template <typename State, detail::oracle<State> Rates>
-[[nodiscard]] walker_sweep_result<State> subsweep_walkers(const Rates &rates, const State &initial,
-                                                          idx walkers, real final_time,
-                                                          const sweep_settings &settings = {}) {
+[[nodiscard]] walker_sweep_result<State> subsweep_walkers(
+    const Rates &rates, const State &initial, idx walkers, real final_time,
+    const sweep_settings &settings = {}) {
     return with_regime<State, Rates>(settings.regime, rates, [&](auto compute_Z) {
-        return sweep_walkers(rates, initial, walkers, final_time,
-                             capacity_selection<State>(rates, settings), compute_Z,
-                             settings.sweep_limit, settings.seed, settings.keep_subnetworks);
+        return sweep_walkers(
+            rates, initial, walkers, final_time,
+            capacity_selection<State>(rates, settings), compute_Z, settings.sweep_limit,
+            settings.seed, settings.keep_subnetworks);
     });
 }
 
@@ -187,9 +197,9 @@ template <typename State, detail::oracle<State> Rates>
 // d = z_i and q^T (sI + R) = e_i^T, G_r = q_j / d and F_r(x) = q_x z_x / d, and
 // each walker gives sum_r (prod_{m<r} G_m) F_r
 template <typename State>
-[[nodiscard]] distribution<State> reconstruct_density(const walker_sweep_result<State> &sequence,
-                                                      view<const num::contour_node> nodes,
-                                                      bool normalize = true) {
+[[nodiscard]] distribution<State> reconstruct_density(
+    const walker_sweep_result<State> &sequence, view<const num::contour_node> nodes,
+    bool normalize = true) {
     if (sequence.R.empty() || nodes.empty()) {
         throw std::invalid_argument(
             "walker reconstruction needs retained subnetworks and contour nodes");
@@ -204,7 +214,8 @@ template <typename State>
     }
     // g = prod_{m<r} G_m(s) for each walker at each node
     array<array<num::cplx>> g(walkers.size(), array<num::cplx>(nodes.size(), 1.0));
-    distribution<State> result{sequence.states, num::vec<real>(sequence.states.size(), 0.0)};
+    distribution<State> result{
+        sequence.states, num::vec<real>(sequence.states.size(), 0.0)};
 
     for (idx k = 0; k < sequence.R.size(); ++k) {
         if (visits[k].empty()) {

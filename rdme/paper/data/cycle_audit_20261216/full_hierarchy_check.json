@@ -1,0 +1,28 @@
+{
+  "command": [
+    "/private/tmp/rdme_smoothing_20261216/build/rdme_full_multigrid",
+    "--cells",
+    "1024",
+    "--cap",
+    "2",
+    "--initial",
+    "2",
+    "--linear",
+    "1",
+    "--shift",
+    ".5",
+    "--sweeps",
+    "2",
+    "--omega",
+    ".8",
+    "--cycles",
+    "1",
+    "--max-iterations",
+    "1",
+    "--check"
+  ],
+  "status": 2,
+  "expected_status": 2,
+  "reason": "one-cycle diagnostic, not a convergence run",
+  "coarse_levels_checked": 10
+}

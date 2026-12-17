@@ -42,11 +42,11 @@ struct sweep_transform {
 };
 
 // the local densities of each subnetwork at the contour `nodes`
-[[nodiscard]] inline num::array<num::vec<real>>
-inverse_laplace(num::view<const sweep_transform> transforms, num::idx initial_row,
-                num::view<const num::contour_node> nodes,
-                num::auto_resolvent_options options = {}) {
-    if (transforms.empty() || nodes.empty() || initial_row >= transforms.front().R.n_rows()) {
+[[nodiscard]] inline num::array<num::vec<real>> inverse_laplace(
+    num::view<const sweep_transform> transforms, num::idx initial_row,
+    num::view<const num::contour_node> nodes, num::auto_resolvent_options options = {}) {
+    if (transforms.empty() || nodes.empty() ||
+        initial_row >= transforms.front().R.n_rows()) {
         throw std::invalid_argument(
             "Laplace reconstruction needs transforms, contour nodes, and an initial row");
     }
@@ -83,7 +83,8 @@ inverse_laplace(num::view<const sweep_transform> transforms, num::idx initial_ro
             const num::spmat &T = transforms[k].T;
             a = num::vec<num::cplx>(T.n_rows(), 0.0);
             for (num::idx i = 0; i < T.n_rows(); ++i) {
-                for (num::idx entry = T.row_ptr()[i]; entry < T.row_ptr()[i + 1]; ++entry) {
+                for (num::idx entry = T.row_ptr()[i]; entry < T.row_ptr()[i + 1];
+                     ++entry) {
                     a[i] += T.values()[entry] * x[T.col_idx()[entry]];
                 }
             }
@@ -91,7 +92,8 @@ inverse_laplace(num::view<const sweep_transform> transforms, num::idx initial_ro
         return local;
     };
 
-    // Nodes are independent. Sum their contributions in node order for a reproducible result.
+    // Nodes are independent. Sum their contributions in node order for a reproducible
+    // result.
     num::array<num::array<num::vec<real>>> contribution(nodes.size());
     num::array<std::exception_ptr> failure(nodes.size());
 #if defined(_OPENMP)
