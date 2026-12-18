@@ -14,7 +14,8 @@ import threading
 import time
 
 CASE_DATA = {16: (10, 8), 32: (6, 4), 64: (4, 4)}
-FAMILIES = [(nu, cy) for nu in (1, 2, 3) for cy in (1, 2)]
+SYMMETRIC_PAIRS = [(1, 1), (2, 2), (3, 3)]
+ASYMMETRIC_PAIRS = [(pre, post) for pre in range(4) for post in range(4) if pre + post]
 THREAD_VARIABLES = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS",
                     "VECLIB_MAXIMUM_THREADS", "MKL_NUM_THREADS")
 
@@ -51,6 +52,8 @@ class Study:
         self.rows = []
         self.selections = []
         self.cases = []
+        pairs = ASYMMETRIC_PAIRS if args.sweep_grid == "asymmetric" else SYMMETRIC_PAIRS
+        self.families = [(pre, post, cy) for pre, post in pairs for cy in (1, 2)]
         self.stage = "setup_and_serial_baselines"
         self.status = "running"
         self.failure = None
@@ -63,7 +66,7 @@ class Study:
             self.log.write(json.dumps(row, allow_nan=False) + "\n")
             self.log.flush()
             (folder / (row["id"] + ".json")).write_text(json.dumps(row, allow_nan=False) + "\n")
-            print(f'v={row["voxels"]} phase={row["phase"]} nu={row["sweeps"]} '
+            print(f'v={row["voxels"]} phase={row["phase"]} sweeps=({row["pre_sweeps"]},{row["post_sweeps"]}) '
                   f'{"VW"[row["cycles"] - 1]} w={row["omega"]:.2f} '
                   f'it={row["iterations"]} metric={row["metric_value"]} '
                   f'time={row["solve_s"]:.3f}s '
@@ -71,7 +74,10 @@ class Study:
 
     def checkpoint(self):
         metadata = dict(
-            protocol=self.args.protocol, probe_cycles=self.args.probe_cycles,
+            protocol=self.args.protocol, sweep_grid=self.args.sweep_grid,
+            sweep_pairs=sorted({(pre, post) for pre, post, cy in self.families}),
+            tune_pairs_per_cycle=self.args.tune_pairs, grid_repeats=self.args.grid_repeats,
+            probe_cycles=self.args.probe_cycles,
             probe_spacing_coarse=.1, probe_spacing_fine=.01,
             full_tolerance=1e-9, max_full_cycles=500,
             cases=self.args.cases, threads=1,
@@ -82,8 +88,11 @@ class Study:
             screening="fitted weighted error factor within each fixed cycle/sweep family; "
                       "contended probe times do not rank candidates",
             screen_cost="unit-weight serial baseline seconds per cycle / -log(factor); "
-                        "diagnostic only, not an observed candidate runtime",
-            timing_order="serial baselines; parallel screening barrier; serial verification and repeats",
+                        "diagnostic only when a converged baseline is available; not an observed candidate runtime",
+            timing_order=("serial references; parallel grid probes; serial unit-weight grid; "
+                          "parallel damping screening; serial verification and repeats"
+                          if self.args.sweep_grid == "asymmetric" else
+                          "serial baselines; parallel screening barrier; serial verification and repeats"),
             method="coupled paper solver; reused hierarchy; fixed physical initial guess on every full solve",
             probe_metric="weighted random-error norm; deterministic hash initial error with equal energy per population sector",
             probe_seed=1729, executable=str(self.args.executable),
@@ -92,16 +101,19 @@ class Study:
             status=self.status, stage=self.stage, failure=self.failure)
         (self.root / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
         (self.root / "selections.json").write_text(json.dumps(self.selections, indent=2) + "\n")
+        if self.args.sweep_grid == "asymmetric":
+            (self.root / "grid.json").write_text(json.dumps(
+                [row for case in self.cases for row in case.grid_rows], indent=2) + "\n")
 
-    def screen(self):
-        self.stage = "screening"
+    def screen(self, method="screen", stage="screening"):
+        self.stage = stage
         self.checkpoint()
-        print(f'SCREENING: {min(self.args.workers, len(self.cases))} case workers; '
+        print(f'SCREENING ({stage}): {min(self.args.workers, len(self.cases))} case workers; '
               'one solver thread each', flush=True)
         executor = ThreadPoolExecutor(max_workers=self.args.workers)
         futures = []
         try:
-            futures = [executor.submit(case.screen) for case in self.cases]
+            futures = [executor.submit(getattr(case, method)) for case in self.cases]
             for future in as_completed(futures):
                 future.result()
         except BaseException:
@@ -113,7 +125,7 @@ class Study:
         else:
             executor.shutdown(wait=True)
         # No screening work or queued requests remain past this barrier.
-        print('SCREENING COMPLETE: all full-solve checks and timing repeats are serial', flush=True)
+        print(f'SCREENING COMPLETE ({stage}): all workers idle; subsequent full solves are serial', flush=True)
 
     def run(self):
         try:
@@ -123,6 +135,14 @@ class Study:
                 self.cases.append(case)
                 case.start()
                 case.baselines()
+            if self.args.sweep_grid == "asymmetric":
+                self.screen("screen_grid", "unit_weight_grid")
+                self.stage = "serial_unit_weight_grid"
+                self.checkpoint()
+                print("UNIT-WEIGHT GRID: full solves and grid repeats are serial", flush=True)
+                for case in self.cases:
+                    case.measure_grid()
+                    self.checkpoint()
             if self.args.protocol == "focused":
                 self.screen()
             self.stage = "serial_verification_and_timing"
@@ -161,6 +181,9 @@ class Case:
         self.full = {}
         self.serial = 0
         self.unit_cost = {}
+        self.grid_rows = []
+        self.failed_grid = set()
+        self.tuning_families = list(study.families)
 
     def start(self):
         env = os.environ.copy()
@@ -174,6 +197,8 @@ class Case:
         if not line:
             raise RuntimeError(f"batch solver did not become ready: {self.folder / 'server.log'}")
         self.ready = json.loads(line)
+        if self.ready.get("batch_protocol") != 2:
+            raise RuntimeError("rebuild batch_error_scan: separate pre/post sweeps require batch protocol 2")
         if not self.ready.get("ready"):
             raise RuntimeError(f"unexpected startup response: {self.ready}")
         (self.folder / "setup.json").write_text(json.dumps(self.ready, indent=2) + "\n")
@@ -199,16 +224,16 @@ class Case:
             if not force and proc.returncode:
                 raise RuntimeError(f"batch solver exited with {proc.returncode}: {self.folder / 'server.log'}")
 
-    def call(self, nu, cy, weight, limit, phase, repeat=0):
+    def call(self, pre, post, cy, weight, limit, phase, repeat=0):
         if self.study.cancelled.is_set():
             raise RuntimeError("scan cancelled")
         self.serial += 1
-        ident = (f'{"error_" if phase == "probe" else ""}v{self.voxels}_n{nu}_'
+        ident = (f'{"error_" if phase == "probe" else ""}v{self.voxels}_pre{pre}_post{post}_'
                  f'{"VW"[cy - 1]}_w{weight:03d}_{phase}_{repeat}_{self.serial}')
         timeout = 300 if self.voxels == 16 else 180 if self.voxels == 32 else 90
         started = time.monotonic() - self.study.begin
         proc = self.proc
-        proc.stdin.write(f"{ident} {nu} {cy} {weight} {limit} {timeout}\n")
+        proc.stdin.write(f"{ident} {pre} {post} {cy} {weight} {limit} {timeout}\n")
         proc.stdin.flush()
         line = proc.stdout.readline()
         if not line:
@@ -216,6 +241,8 @@ class Case:
         row = json.loads(line)
         if row.get("id") != ident:
             raise RuntimeError(f"unexpected response ID: {row.get('id')} != {ident}")
+        if (row.get("pre_sweeps"), row.get("post_sweeps")) != (pre, post):
+            raise RuntimeError("batch solver returned the wrong sweep counts")
         row.update(voxels=self.voxels, cap=self.cap, initial=self.initial,
                    phase=phase, repeat=repeat, limit=limit,
                    setup_s=self.ready["setup_s"], states=self.ready["states"],
@@ -228,102 +255,149 @@ class Case:
             row["probe_residual_factor"] = factor
             row["screening_usable"] = usable
             row["screen_cost_per_log_reduction"] = (
-                self.unit_cost[nu, cy] / -math.log(factor) if usable else None)
+                self.unit_cost[pre, post, cy] / -math.log(factor)
+                if usable and (pre, post, cy) in self.unit_cost else None)
         self.study.emit(row, self.folder)
         return row
 
-    def exact(self, nu, cy, weight, phase="verify"):
-        key = nu, cy, weight
+    def exact(self, pre, post, cy, weight, phase="verify"):
+        key = pre, post, cy, weight
         if key not in self.full:
-            self.full[key] = self.call(nu, cy, weight, 500, phase)
+            self.full[key] = self.call(pre, post, cy, weight, 500, phase)
         return self.full[key]
 
     def baselines(self):
         # The first W solve stores the C++ reference vector for this case.
-        self.exact(1, 2, 100, "baseline")
-        for nu, cy in FAMILIES:
-            row = self.exact(nu, cy, 100, "baseline")
+        reference = self.exact(1, 1, 2, 100, "baseline")
+        if not reference["converged"]:
+            raise RuntimeError(f"reference W(1,1) solve did not converge: {reference['id']}")
+        if self.study.args.sweep_grid == "asymmetric":
+            return
+        for pre, post, cy in self.study.families:
+            row = self.exact(pre, post, cy, 100, "baseline")
             if not row["converged"]:
                 raise RuntimeError(f"unit-weight baseline did not converge: {row['id']}")
-            self.unit_cost[nu, cy] = row["solve_s"] / max(1, row["iterations"])
+            self.unit_cost[pre, post, cy] = row["solve_s"] / max(1, row["iterations"])
 
-    def probe(self, nu, cy, weight):
-        key = nu, cy, weight
+    def screen_grid(self):
+        for pre, post, cy in self.study.families:
+            self.probe(pre, post, cy, 100)
+        self.save_probes()
+
+    def measure_grid(self):
+        for pre, post, cy in self.study.families:
+            first = self.exact(pre, post, cy, 100, "unit_grid")
+            runs = [first]
+            if first["converged"]:
+                for repeat in range(1, self.study.args.grid_repeats):
+                    runs.append(self.call(pre, post, cy, 100, 500, "grid_timing", repeat))
+            converged = all(x["converged"] for x in runs)
+            if not converged:
+                self.failed_grid.add((pre, post, cy, 100))
+            self.grid_rows.append(dict(
+                voxels=self.voxels, cap=self.cap, states=self.ready["states"],
+                pre_sweeps=pre, post_sweeps=post, cycle="VW"[cy-1], weight=1.,
+                converged=converged, repeats=len(runs),
+                requested_repeats=self.study.args.grid_repeats,
+                median_solve_s=statistics.median(x["solve_s"] for x in runs) if converged else None,
+                min_solve_s=min(x["solve_s"] for x in runs) if converged else None,
+                max_solve_s=max(x["solve_s"] for x in runs) if converged else None,
+                iterations=statistics.median(x["iterations"] for x in runs) if converged else None,
+                status="converged" if converged else "timeout" if any(x["timedout"] for x in runs) else "failed",
+                timing_ids=[x["id"] for x in runs]))
+            if converged:
+                self.unit_cost[pre, post, cy] = statistics.median(
+                    x["solve_s"] / max(1, x["iterations"]) for x in runs)
+        # Tune only the fastest measured pairs in each cycle family.
+        self.tuning_families = []
+        for cy in (1, 2):
+            points = sorted([x for x in self.grid_rows if x["cycle"] == "VW"[cy-1] and x["converged"]],
+                            key=lambda x: (x["median_solve_s"], x["pre_sweeps"], x["post_sweeps"]))
+            for row in points[:self.study.args.tune_pairs]:
+                self.tuning_families.append((row["pre_sweeps"], row["post_sweeps"], cy))
+        (self.folder / "tuning_families.json").write_text(json.dumps(self.tuning_families, indent=2) + "\n")
+
+    def probe(self, pre, post, cy, weight):
+        key = pre, post, cy, weight
         if key not in self.probes:
-            self.probes[key] = self.call(nu, cy, weight, self.study.args.probe_cycles, "probe")
+            self.probes[key] = self.call(pre, post, cy, weight, self.study.args.probe_cycles, "probe")
         return self.probes[key]
 
-    def ranked(self, nu, cy, lo=50, hi=199):
-        rows = [x for (n, c, w), x in self.probes.items()
-                if (n, c) == (nu, cy) and lo <= w <= hi and x["screening_usable"]]
+    def ranked(self, pre, post, cy, lo=50, hi=199):
+        rows = [x for (a, b, c, w), x in self.probes.items()
+                if (a, b, c) == (pre, post, cy) and lo <= w <= hi and x["screening_usable"]]
         # Compare factors only within a fixed family. Its serial baseline cost is
         # constant, so this also minimizes the calibrated cost per log reduction.
         return sorted(rows, key=lambda x: (x["probe_residual_factor"], x["omega"]))
 
     def screen(self):
         for weight in list(range(50, 200, 10)) + [199]:
-            for nu, cy in FAMILIES:
-                self.probe(nu, cy, weight)
-        for nu, cy in FAMILIES:
-            ranked = self.ranked(nu, cy)
-            best = ranked[0] if ranked else self.probes[nu, cy, 100]
+            for pre, post, cy in self.tuning_families:
+                self.probe(pre, post, cy, weight)
+        for pre, post, cy in self.tuning_families:
+            ranked = self.ranked(pre, post, cy)
+            best = ranked[0] if ranked else self.probes[pre, post, cy, 100]
             center = round(best["omega"] * 100)
             lo, hi = max(50, center - 5), min(199, center + 5)
             for weight in range(lo, hi + 1):
-                self.probe(nu, cy, weight)
+                self.probe(pre, post, cy, weight)
             for _ in range(2):
-                ranked = self.ranked(nu, cy, lo, hi)
+                ranked = self.ranked(pre, post, cy, lo, hi)
                 if not ranked:
                     break
                 weight = round(ranked[0]["omega"] * 100)
                 if weight == lo and lo > 50:
                     newlo = max(50, lo - 5)
                     for value in range(newlo, lo):
-                        self.probe(nu, cy, value)
+                        self.probe(pre, post, cy, value)
                     lo = newlo
                 elif weight == hi and hi < 199:
                     newhi = min(199, hi + 5)
                     for value in range(hi + 1, newhi + 1):
-                        self.probe(nu, cy, value)
+                        self.probe(pre, post, cy, value)
                     hi = newhi
                 else:
                     break
-        (self.folder / "probe_estimates.json").write_text(
-            json.dumps(list(self.probes.values()), indent=2, allow_nan=False) + "\n")
+        self.save_probes()
         print(f"SCREENED {self.voxels}: {len(self.probes)} probes", flush=True)
 
+    def save_probes(self):
+        (self.folder / "probe_estimates.json").write_text(
+            json.dumps(list(self.probes.values()), indent=2, allow_nan=False) + "\n")
+
     def best_full(self, cy):
-        candidates = [x for (nu, c, weight), x in self.full.items()
-                      if c == cy and x["converged"]]
+        candidates = [x for (pre, post, c, weight), x in self.full.items()
+                      if c == cy and x["converged"] and (pre, post, c, weight) not in self.failed_grid]
         if not candidates:
             raise RuntimeError(f"no converged {'VW'[cy - 1]} setting for {self.voxels} voxels")
-        return min(candidates, key=lambda x: (x["solve_s"], x["sweeps"], x["omega"]))
+        return min(candidates, key=lambda x: (x["solve_s"], x["pre_sweeps"], x["post_sweeps"], x["omega"]))
 
     def verify_and_time(self):
         if self.study.args.protocol == "full":
             for weight in range(50, 200):
-                for nu, cy in FAMILIES:
-                    self.exact(nu, cy, weight, "full_scan")
+                for pre, post, cy in self.tuning_families:
+                    self.exact(pre, post, cy, weight, "full_scan")
             (self.folder / "probe_estimates.json").write_text("[]\n")
         else:
-            for nu, cy in FAMILIES:
-                for row in self.ranked(nu, cy)[:2]:
-                    self.exact(nu, cy, round(row["omega"] * 100))
+            for pre, post, cy in self.tuning_families:
+                for row in self.ranked(pre, post, cy)[:2]:
+                    self.exact(pre, post, cy, round(row["omega"] * 100))
             for cy in (1, 2):
                 best = self.best_full(cy)
                 weight = round(best["omega"] * 100)
                 for neighbor in (weight - 1, weight + 1):
                     if 50 <= neighbor <= 199:
-                        self.exact(best["sweeps"], cy, neighbor, "neighbor_verify")
+                        self.exact(best["pre_sweeps"], best["post_sweeps"], cy, neighbor, "neighbor_verify")
         for cy in (1, 2):
             best = self.best_full(cy)
-            key = best["sweeps"], cy, round(best["omega"] * 100)
+            key = best["pre_sweeps"], best["post_sweeps"], cy, round(best["omega"] * 100)
             timings = [best] + [self.call(*key, 500, "timing", repeat) for repeat in (1, 2)]
             if not all(row["converged"] for row in timings):
                 raise RuntimeError(f"timing repeat failed: {key}, {self.voxels} voxels")
             self.study.selections.append(dict(
                 voxels=self.voxels, cap=self.cap, cycle="VW"[cy - 1],
-                sweeps=key[0], weight=key[2] / 100,
+                sweeps=key[0] if key[0] == key[1] else None,
+                pre_sweeps=key[0], post_sweeps=key[1], weight=key[3] / 100,
                 iterations=[x["iterations"] for x in timings],
                 median_solve_s=statistics.median(x["solve_s"] for x in timings),
                 min_solve_s=min(x["solve_s"] for x in timings),
@@ -331,9 +405,9 @@ class Case:
                 timing_ids=[x["id"] for x in timings]))
         tuned = next(x for x in self.study.selections
                      if x["voxels"] == self.voxels and x["cycle"] == "W")
-        if (tuned["sweeps"], round(tuned["weight"] * 100)) != (1, 100):
+        if (tuned["pre_sweeps"], tuned["post_sweeps"], round(tuned["weight"] * 100)) != (1, 1, 100):
             for repeat in (1, 2):
-                self.call(1, 2, 100, 500, "baseline_timing", repeat)
+                self.call(1, 1, 2, 100, 500, "baseline_timing", repeat)
 
 
 def parse_args(argv=None):
@@ -345,11 +419,21 @@ def parse_args(argv=None):
     parser.add_argument("--probe-cycles", type=int, default=12)
     parser.add_argument("--workers", type=int, choices=[1, 2, 3], default=1,
                         help="concurrent case-screening workers; all full solves remain serial")
+    parser.add_argument("--sweep-grid", choices=["symmetric", "asymmetric"], default="symmetric",
+                        help="asymmetric tests all pre/post pairs 0..3 except (0,0) at weight one")
+    parser.add_argument("--tune-pairs", type=int, default=3,
+                        help="fastest unit-weight pairs per cycle to tune in asymmetric mode")
+    parser.add_argument("--grid-repeats", type=int, default=1,
+                        help="isolated timing runs per unit-weight grid cell; winners still get three")
     args = parser.parse_args(argv)
     args.executable = args.executable.resolve()
     args.output_dir = args.output_dir.resolve()
     if not args.executable.is_file() or not os.access(args.executable, os.X_OK):
         parser.error("--executable must name an executable batch solver")
+    if args.tune_pairs < 1 or args.grid_repeats < 1:
+        parser.error("--tune-pairs and --grid-repeats must be positive")
+    if args.sweep_grid == "asymmetric" and args.protocol != "focused":
+        parser.error("asymmetric mode uses --protocol focused; exhaustive damping for all pairs is not supported")
     if args.probe_cycles < 4:
         parser.error("--probe-cycles must be at least 4")
     if len(args.cases) != len(set(args.cases)):

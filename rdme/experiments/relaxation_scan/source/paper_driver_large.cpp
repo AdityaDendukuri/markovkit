@@ -48,6 +48,9 @@ double norm1(const Vec &v) {
 }
 struct Parameters {
   int dimension = 1, cells = 4, cap = 40, sweeps = 2, steps = 1;
+  int pre_sweeps = -1, post_sweeps = -1;
+  int pre_steps() const {return pre_sweeps < 0 ? sweeps : pre_sweeps;}
+  int post_steps() const {return post_sweeps < 0 ? sweeps : post_sweeps;}
   int max_iterations = 1000, restart = 30, initial = 8, cycles = 1;
   double diffusion = 1., shift = .05, tolerance = 1e-9, omega = 1.;
   int cascade_depth = 2, cascade_row_cap = 0;
@@ -768,31 +771,33 @@ struct Level {
     if (reverse) for (auto it=chain_uncovered.rbegin();it!=chain_uncovered.rend();++it) point(*it);
   }
   void smooth(const Vec &b,Vec &x,bool reverse) const {
+    const int sweeps=reverse?p.post_steps():p.pre_steps();
+    if(!sweeps)return;
     ProfileTimer timer(p.profile,smooth_seconds);
     if (p.smoother=="cascade" && p.cells>1) {
       // Saye's reverse pre-smoothing / forward post-smoothing ordering.
       // Scalar diagonal factors equal their own transposes.
-      for (int sweep=0;sweep<p.sweeps;++sweep) cascade.apply(A,b,x,scratch,!reverse && p.cascade_order=="reverse-pre");
+      for (int sweep=0;sweep<sweeps;++sweep) cascade.apply(A,b,x,scratch,!reverse && p.cascade_order=="reverse-pre");
       return;
     }
     if (p.smoother=="block-cascade" && p.cells>1) {
-      for (int sweep=0;sweep<p.sweeps;++sweep)
+      for (int sweep=0;sweep<sweeps;++sweep)
         block_cascade.apply(A,b,x,scratch,!reverse && p.cascade_order=="reverse-pre");
       return;
     }
     if (p.smoother=="chain" && p.cells>1) {
-      for (int sweep=0;sweep<p.sweeps;++sweep) chain_sweep(b,x,reverse);
+      for (int sweep=0;sweep<sweeps;++sweep) chain_sweep(b,x,reverse);
       return;
     }
     if (p.smoother=="overlap" && p.cells>1) {
-      for (int sweep=0;sweep<p.sweeps;++sweep) overlap_sweep(b,x,reverse);
+      for (int sweep=0;sweep<sweeps;++sweep) overlap_sweep(b,x,reverse);
       return;
     }
     if (p.cells==1 || (p.smoother!="block" && p.smoother!="block-ilu")) {
-      A.smooth(b,x,p.sweeps,reverse,p.smoother=="jacobi",scratch,p.omega);
+      A.smooth(b,x,sweeps,reverse,p.smoother=="jacobi",scratch,p.omega);
       return;
     }
-    for (int sweep=0;sweep<p.sweeps;++sweep)
+    for (int sweep=0;sweep<sweeps;++sweep)
       for (int visit=0;visit<=p.cap;++visit) {
         const int k=reverse?p.cap-visit:visit;
         const Index first=block_offsets[k],last=block_offsets[k+1];
@@ -1182,7 +1187,7 @@ int run(Parameters p) {
       num::array<num::idx>(A.column.begin(),A.column.end()),num::array<num::idx>(A.ptr.begin(),A.ptr.end()));
     direct=std::make_unique<num::auto_linear_solver>(matrix);
   }
-  std::cout<<std::setprecision(12)<<"dimension,cells,cap,states,diffusion,shift,method,smoother,sweeps,cycles,step,iterations,residual_l1_bound,converged,setup_s,solve_s,mass,high_mass,min_probability,storage_bytes,peak_rss_bytes,cycle_type,cascade_depth,cascade_row_cap,cascade_setup_s,cascade_order,cascade_rcond,full_states,omega\n";
+  std::cout<<std::setprecision(12)<<"dimension,cells,cap,states,diffusion,shift,method,smoother,sweeps,cycles,step,iterations,residual_l1_bound,converged,setup_s,solve_s,mass,high_mass,min_probability,storage_bytes,peak_rss_bytes,cycle_type,cascade_depth,cascade_row_cap,cascade_setup_s,cascade_order,cascade_rcond,full_states,omega,pre_sweeps,post_sweeps\n";
   const int solves=p.steps+(p.integrator=="cn"?1:0);
   for(int step=1;step<=solves;++step){
     for(Index i=0;i<level.rows();++i)rhs[i]=p.shift*probability[i];
@@ -1243,7 +1248,7 @@ int run(Parameters p) {
 #ifndef __APPLE__
     rss*=1024;
 #endif
-    std::cout<<p.dimension<<','<<p.cells<<','<<p.cap<<','<<level.rows()<<','<<p.diffusion<<','<<p.shift<<','<<p.method<<','<<p.smoother<<','<<p.sweeps<<','<<p.cycles<<','<<step<<','<<iterations<<','<<error<<','<<(error<p.tolerance)<<','<<assembly+extra_setup<<','<<solve<<','<<mass<<','<<high<<','<<*std::min_element(x.begin(),x.end())<<','<<level.bytes()+(ilu?8*ilu->values.size():0)<<','<<rss<<','<<p.cycle_type<<','<<((p.smoother=="cascade" || p.smoother=="block-cascade")?p.cascade_depth:0)<<','<<p.cascade_row_cap<<','<<level.cascade_setup_seconds()<<','<<p.cascade_order<<','<<p.cascade_rcond<<','<<level.space.full_size<<','<<p.omega<<std::endl;
+    std::cout<<p.dimension<<','<<p.cells<<','<<p.cap<<','<<level.rows()<<','<<p.diffusion<<','<<p.shift<<','<<p.method<<','<<p.smoother<<','<<p.sweeps<<','<<p.cycles<<','<<step<<','<<iterations<<','<<error<<','<<(error<p.tolerance)<<','<<assembly+extra_setup<<','<<solve<<','<<mass<<','<<high<<','<<*std::min_element(x.begin(),x.end())<<','<<level.bytes()+(ilu?8*ilu->values.size():0)<<','<<rss<<','<<p.cycle_type<<','<<((p.smoother=="cascade" || p.smoother=="block-cascade")?p.cascade_depth:0)<<','<<p.cascade_row_cap<<','<<level.cascade_setup_seconds()<<','<<p.cascade_order<<','<<p.cascade_rcond<<','<<level.space.full_size<<','<<p.omega<<','<<p.pre_steps()<<','<<p.post_steps()<<std::endl;
     const double time=p.integrator=="cn"?(step==1?1.:2.*(step-1))/p.shift:step/p.shift;
     if(histogram)for(int k=0;k<=p.cap;++k)histogram<<time<<','<<k<<','<<marginal[k]<<'\n';
     if(!(error<p.tolerance))return 2;
@@ -1401,6 +1406,8 @@ int main(int argc,char **argv){
       else if(arg=="--steps")p.steps=std::stoi(value);
       else if(arg=="--initial")p.initial=std::stoi(value);
       else if(arg=="--sweeps")p.sweeps=std::stoi(value);
+      else if(arg=="--pre-sweeps")p.pre_sweeps=std::stoi(value);
+      else if(arg=="--post-sweeps")p.post_sweeps=std::stoi(value);
       else if(arg=="--omega")p.omega=std::stod(value);
       else if(arg=="--cycles")p.cycles=std::stoi(value);
       else if(arg=="--cascade-rcond")p.cascade_rcond=std::stod(value);
@@ -1436,6 +1443,8 @@ int main(int argc,char **argv){
     if(p.adaptive_fsp&&!cap_specified)p.cap=std::max(2,p.initial);
     if(p.cells<1||(p.cells&(p.cells-1))||p.dimension<1||p.dimension>3||p.cap<0||p.cap>10000||p.initial<0||p.initial>p.cap||p.shift<=0||!std::isfinite(p.shift)||p.steps<1||p.sweeps<1||p.cycles<1||p.cycles>2||p.tolerance<=0||!std::isfinite(p.tolerance)||p.max_iterations<1||p.restart<1||p.diffusion<0||p.c1<0||p.c2<0||p.c3<0||p.c4<0||p.uniformization_mean<=0||p.uniformization_mean>8||p.fsp_tolerance<=0||p.fsp_tolerance>=1||!std::isfinite(p.fsp_tolerance))
       throw std::invalid_argument("invalid grid, population, shift or sweep count");
+    if(p.pre_sweeps < -1 || p.post_sweeps < -1 || p.pre_steps()+p.post_steps()==0)
+      throw std::invalid_argument("pre/post sweeps must be nonnegative with at least one nonzero");
     if(!(p.omega>0. && p.omega<2.) || !std::isfinite(p.omega))
       throw std::invalid_argument("--omega must lie in (0,2)");
     if(p.omega!=1. && p.smoother!="gs" && p.smoother!="block" && p.smoother!="block-ilu")
