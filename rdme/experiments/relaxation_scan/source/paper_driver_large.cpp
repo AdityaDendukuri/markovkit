@@ -6,6 +6,9 @@
 #include "linear/solvers/auto_linear.hpp"
 #include <sys/resource.h>
 #include <klu.h>
+#ifdef RDME_HAS_OPENMP
+#include <omp.h>
+#endif
 #include <cstdlib>
 #include <cstring>
 #include <cstddef>
@@ -49,6 +52,8 @@ double norm1(const Vec &v) {
 struct Parameters {
   int dimension = 1, cells = 4, cap = 40, sweeps = 2, steps = 1;
   int pre_sweeps = -1, post_sweeps = -1;
+  int smoother_threads = 1;
+  Index parallel_min_rows = 65536;
   int pre_steps() const {return pre_sweeps < 0 ? sweeps : pre_sweeps;}
   int post_steps() const {return post_sweeps < 0 ? sweeps : post_sweeps;}
   int max_iterations = 1000, restart = 30, initial = 8, cycles = 1;
@@ -66,6 +71,32 @@ struct Parameters {
   bool export_only=false;
   bool check = false, adaptive_fsp = false, reuse_fsp = true, profile=false, reflection=false;
 };
+
+
+Index parse_parallel_min_rows(const std::string& text) {
+  std::size_t used=0;const auto value=std::stoull(text,&used);
+  if(used!=text.size() || value<1 || value>std::numeric_limits<Index>::max())
+    throw std::invalid_argument("parallel minimum rows must be a positive 32-bit integer");
+  return static_cast<Index>(value);
+}
+
+int verify_smoother_threads(int requested) {
+  if(requested<1 || requested>64)throw std::invalid_argument("smoother threads must be in 1..64");
+  if(requested==1)return 1;
+#ifdef RDME_HAS_OPENMP
+  omp_set_dynamic(0);
+  int observed=1;
+#pragma omp parallel num_threads(requested)
+  {
+#pragma omp single
+    {observed=omp_get_num_threads();}
+  }
+  if(observed!=requested)throw std::runtime_error("OpenMP could not supply requested smoother threads; check OMP_THREAD_LIMIT or CPU allocation");
+  return observed;
+#else
+  throw std::runtime_error("parallel smoother requires a build with RDME_ENABLE_OPENMP=ON");
+#endif
+}
 
 // Lexicographic weak-composition rank, with increasing total population.
 // Optional central reflection v -> V-1-v stores total probability on each
@@ -210,7 +241,11 @@ struct PopulationBlockILU {
   Matrix factor;
   std::vector<Index> lower_begin, upper_end;
   std::vector<double> pivot;
-  PopulationBlockILU(const Matrix &matrix, Index first, Index last, bool structured) {
+  std::vector<Index> forward_ptr,forward_rows,backward_ptr,backward_rows;
+  std::vector<Index> parallel_begin,parallel_diagonal,parallel_end,parallel_column;
+  std::vector<double> parallel_value;
+  mutable int observed_threads=1;
+  PopulationBlockILU(const Matrix &matrix, Index first, Index last, bool structured, bool parallel_schedule=false) {
     const Index n=last-first;
     if(structured) {
       lower_begin.resize(n); upper_end.resize(n); pivot.resize(n);
@@ -241,6 +276,7 @@ struct PopulationBlockILU {
       // The triangular sweeps need reciprocals only. Form these once rather
       // than dividing twice per state on every block visit.
       for(double &d:pivot)d=1./d;
+      if(parallel_schedule)build_schedule(matrix,first);
       return;
     }
     std::size_t entries=0;
@@ -267,7 +303,98 @@ struct PopulationBlockILU {
     num::csr_lu_solve(work,factor.value.data(),factor.ptr.data(),factor.column.data(),
                       factor.diagonal.data(),work,static_cast<Index>(factor.rows()));
   }
-  void smooth(const Matrix &matrix,const Vec &b,Vec &x,Index first,double *work,double omega = 1.) const {
+  // Levels follow the original lower/upper triangular dependency graphs.
+  // No stored coefficient, factor, population order, or row summation changes.
+  void build_schedule(const Matrix &matrix,Index first) {
+    const Index n=static_cast<Index>(pivot.size());
+    std::vector<Index> level(n,0);
+    auto pack=[&](std::vector<Index>&ptr,std::vector<Index>&order){
+      const Index count=*std::max_element(level.begin(),level.end())+1;
+      ptr.assign(count+1,0);order.resize(n);
+      for(Index v:level)++ptr[v+1];
+      std::partial_sum(ptr.begin(),ptr.end(),ptr.begin());
+      auto next=ptr;
+      for(Index i=0;i<n;++i)order[next[level[i]]++]=i;
+    };
+    for(Index i=0;i<n;++i){
+      const Index row=first+i;
+      for(Index j=matrix.ptr[row]+lower_begin[i];j<matrix.diagonal[row];++j)
+        level[i]=std::max(level[i],level[matrix.column[j]-first]+1);
+    }
+    pack(forward_ptr,forward_rows);
+    std::fill(level.begin(),level.end(),0);
+    for(Index i=n;i-->0;){
+      const Index row=first+i;
+      for(Index j=matrix.diagonal[row]+1;j<matrix.ptr[row]+upper_end[i];++j)
+        level[i]=std::max(level[i],level[matrix.column[j]-first]+1);
+    }
+    pack(backward_ptr,backward_rows);
+    // Preserve each row's coefficient order, but store rows contiguously in
+    // forward execution order. This avoids scattered matrix reads per level.
+    parallel_begin.resize(n);parallel_diagonal.resize(n);parallel_end.resize(n);
+    std::size_t entries=0;
+    for(Index i=0;i<n;++i)entries+=matrix.ptr[first+i+1]-matrix.ptr[first+i];
+    parallel_column.clear();parallel_value.clear();
+    parallel_column.reserve(entries);parallel_value.reserve(entries);
+    for(Index i:forward_rows){
+      const Index row=first+i,begin=static_cast<Index>(parallel_value.size());
+      parallel_begin[i]=begin;
+      parallel_diagonal[i]=begin+matrix.diagonal[row]-matrix.ptr[row];
+      for(Index j=matrix.ptr[row];j<matrix.ptr[row+1];++j){
+        parallel_column.push_back(matrix.column[j]);parallel_value.push_back(matrix.value[j]);
+      }
+      parallel_end[i]=static_cast<Index>(parallel_value.size());
+    }
+  }
+  void forward_row(const Matrix &matrix,const Vec &b,const Vec &x,Index first,double *work,Index i) const {
+    const Index row=first+i,diagonal=parallel_diagonal[i];
+    double sum=b[row];
+    const Index lower=parallel_begin[i]+lower_begin[i];
+    for(Index j=parallel_begin[i];j<lower;++j)
+      sum-=parallel_value[j]*x[parallel_column[j]];
+    for(Index j=lower;j<diagonal;++j){
+      const Index column=parallel_column[j];
+      sum-=parallel_value[j]*(x[column]+work[column-first]);
+    }
+    for(Index j=diagonal;j<parallel_end[i];++j)
+      sum-=parallel_value[j]*x[parallel_column[j]];
+    work[i]=sum*pivot[i];
+  }
+  void backward_row(const Matrix &matrix,Vec &x,Index first,double *work,Index i,double omega) const {
+    const Index row=first+i;
+    double sum=0.;
+    for(Index j=parallel_diagonal[i]+1;j<parallel_begin[i]+upper_end[i];++j)
+      sum+=parallel_value[j]*work[parallel_column[j]-first];
+    work[i]-=sum*pivot[i];
+    x[row]+=omega*work[i];
+  }
+  void smooth_parallel(const Matrix &matrix,const Vec &b,Vec &x,Index first,double *work,double omega,int threads) const {
+#ifdef RDME_HAS_OPENMP
+#pragma omp parallel num_threads(threads)
+    {
+#pragma omp single
+      {observed_threads=omp_get_num_threads();}
+      // Each worksharing loop ends with a barrier before dependent rows run.
+      for(std::size_t group=0;group+1<forward_ptr.size();++group){
+#pragma omp for schedule(static)
+        for(Index j=forward_ptr[group];j<forward_ptr[group+1];++j)
+          forward_row(matrix,b,x,first,work,forward_rows[j]);
+      }
+      for(std::size_t group=0;group+1<backward_ptr.size();++group){
+#pragma omp for schedule(static)
+        for(Index j=backward_ptr[group];j<backward_ptr[group+1];++j)
+          backward_row(matrix,x,first,work,backward_rows[j],omega);
+      }
+    }
+#else
+    throw std::runtime_error("parallel smoother unavailable in this build");
+#endif
+  }
+  void smooth(const Matrix &matrix,const Vec &b,Vec &x,Index first,double *work,double omega = 1.,int threads=1) const {
+    if(threads>1 && !forward_rows.empty()){
+      smooth_parallel(matrix,b,x,first,work,omega,threads);
+      return;
+    }
     // Forward substitution in (D+L), fused with r=b-Ax. Original matrix
     // entries serve both operations; no copied sparse factor is traversed.
     for(Index i=0;i<pivot.size();++i) {
@@ -296,7 +423,7 @@ struct PopulationBlockILU {
     }
   }
   std::uint64_t bytes() const {
-    return factor.bytes()+4*(lower_begin.size()+upper_end.size())+8*pivot.size();
+    return factor.bytes()+4*(lower_begin.size()+upper_end.size()+forward_ptr.size()+forward_rows.size()+backward_ptr.size()+backward_rows.size()+parallel_begin.size()+parallel_diagonal.size()+parallel_end.size()+parallel_column.size())+8*(pivot.size()+parallel_value.size());
   }
 };
 
@@ -362,6 +489,7 @@ struct Level {
         p.c3!=previous->p.c3 || p.c4!=previous->p.c4 ||
         p.smoother!=previous->p.smoother || p.hierarchy!=previous->p.hierarchy ||
         p.block_kernel!=previous->p.block_kernel || p.reflection!=previous->p.reflection ||
+        p.smoother_threads!=previous->p.smoother_threads || p.parallel_min_rows!=previous->p.parallel_min_rows ||
         p.dimension!=previous->p.dimension))
       throw std::logic_error("incompatible incremental FSP expansion");
     if(previous && !supports_population_reuse(p))
@@ -488,7 +616,8 @@ struct Level {
           throw std::runtime_error("exact population-block smoother is limited to blocks of 5000 states");
         if(p.smoother=="block-ilu") {
           block_ilu.push_back(std::make_unique<PopulationBlockILU>(A,first,last,
-                                      p.block_kernel=="structured" && !space.reflected));
+                                      p.block_kernel=="structured" && !space.reflected,
+                                      p.smoother_threads>1 && last-first>=p.parallel_min_rows));
           continue;
         }
         std::vector<num::idx> row_ptr{0}, columns;
@@ -509,6 +638,12 @@ struct Level {
         block_solution.emplace_back(last-first,0.);
         block_factors.push_back(std::make_unique<num::auto_linear_solver>(block));
       }
+      // Expansion adds incoming reaction columns to the old boundary rows.
+      // Their triangular factors are unchanged, but cached full-row data must
+      // include the new columns before the next residual/update evaluation.
+      if(previous && p.smoother=="block-ilu" && old_cap>=0 &&
+          !block_ilu[old_cap]->forward_rows.empty())
+        block_ilu[old_cap]->build_schedule(A,block_offsets[old_cap]);
       if(p.smoother=="block-ilu")
         block_ilu_work.resize(block_offsets[p.cap+1]-block_offsets[p.cap]);
     }
@@ -803,7 +938,7 @@ struct Level {
         const Index first=block_offsets[k],last=block_offsets[k+1];
         double *rhs=p.smoother=="block"?block_work[k].data():block_ilu_work.data();
         if(p.smoother=="block-ilu" && !block_ilu[k]->pivot.empty()) {
-          block_ilu[k]->smooth(A,b,x,first,rhs,p.omega);
+          block_ilu[k]->smooth(A,b,x,first,rhs,p.omega,p.smoother_threads);
           continue;
         }
         for (Index row=first;row<last;++row) {
@@ -892,6 +1027,14 @@ struct Level {
     ProfileTimer timer(p.profile,residual_seconds);
     return A.residual_norm(b,x,r)/p.shift;
   }
+  std::size_t parallel_blocks() const {
+    std::size_t count=0;for(const auto&block:block_ilu)if(!block->forward_rows.empty())++count;
+    return count+(coarse?coarse->parallel_blocks():0);
+  }
+  int observed_smoother_threads() const {
+    int count=1;for(const auto&block:block_ilu)count=std::max(count,block->observed_threads);
+    return std::max(count,coarse?coarse->observed_smoother_threads():1);
+  }
   double cascade_setup_seconds() const {return cascade_setup+(coarse?coarse->cascade_setup_seconds():0.);}
   void report_profile() const {
     if(!p.profile)return;
@@ -950,7 +1093,13 @@ struct Level {
         }
         reference.apply(work.data());
         Vec actual=original;
-        block_ilu[k]->smooth(A,b,actual,first,fused_work.data(),p.omega);
+        block_ilu[k]->smooth(A,b,actual,first,fused_work.data(),p.omega,p.smoother_threads);
+        if(p.smoother_threads>1 && !block_ilu[k]->forward_rows.empty()){
+          Vec serial=original;std::vector<double> serial_work(last-first);
+          block_ilu[k]->smooth(A,b,serial,first,serial_work.data(),p.omega,1);
+          if(std::memcmp(serial.data(),actual.data(),actual.size()*sizeof(double)))
+            throw std::runtime_error("parallel triangular update differs from original serial kernel");
+        }
         for(Index row=first;row<last;++row) {
           const double expected=original[row]+p.omega*work[row-first];
           maximum=std::max(maximum,std::abs(actual[row]-expected)/std::max(1.,std::abs(expected)));
@@ -1187,7 +1336,7 @@ int run(Parameters p) {
       num::array<num::idx>(A.column.begin(),A.column.end()),num::array<num::idx>(A.ptr.begin(),A.ptr.end()));
     direct=std::make_unique<num::auto_linear_solver>(matrix);
   }
-  std::cout<<std::setprecision(12)<<"dimension,cells,cap,states,diffusion,shift,method,smoother,sweeps,cycles,step,iterations,residual_l1_bound,converged,setup_s,solve_s,mass,high_mass,min_probability,storage_bytes,peak_rss_bytes,cycle_type,cascade_depth,cascade_row_cap,cascade_setup_s,cascade_order,cascade_rcond,full_states,omega,pre_sweeps,post_sweeps\n";
+  std::cout<<std::setprecision(12)<<"dimension,cells,cap,states,diffusion,shift,method,smoother,sweeps,cycles,step,iterations,residual_l1_bound,converged,setup_s,solve_s,mass,high_mass,min_probability,storage_bytes,peak_rss_bytes,cycle_type,cascade_depth,cascade_row_cap,cascade_setup_s,cascade_order,cascade_rcond,full_states,omega,pre_sweeps,post_sweeps,smoother_threads,observed_smoother_threads,parallel_blocks\n";
   const int solves=p.steps+(p.integrator=="cn"?1:0);
   for(int step=1;step<=solves;++step){
     for(Index i=0;i<level.rows();++i)rhs[i]=p.shift*probability[i];
@@ -1248,7 +1397,7 @@ int run(Parameters p) {
 #ifndef __APPLE__
     rss*=1024;
 #endif
-    std::cout<<p.dimension<<','<<p.cells<<','<<p.cap<<','<<level.rows()<<','<<p.diffusion<<','<<p.shift<<','<<p.method<<','<<p.smoother<<','<<p.sweeps<<','<<p.cycles<<','<<step<<','<<iterations<<','<<error<<','<<(error<p.tolerance)<<','<<assembly+extra_setup<<','<<solve<<','<<mass<<','<<high<<','<<*std::min_element(x.begin(),x.end())<<','<<level.bytes()+(ilu?8*ilu->values.size():0)<<','<<rss<<','<<p.cycle_type<<','<<((p.smoother=="cascade" || p.smoother=="block-cascade")?p.cascade_depth:0)<<','<<p.cascade_row_cap<<','<<level.cascade_setup_seconds()<<','<<p.cascade_order<<','<<p.cascade_rcond<<','<<level.space.full_size<<','<<p.omega<<','<<p.pre_steps()<<','<<p.post_steps()<<std::endl;
+    std::cout<<p.dimension<<','<<p.cells<<','<<p.cap<<','<<level.rows()<<','<<p.diffusion<<','<<p.shift<<','<<p.method<<','<<p.smoother<<','<<p.sweeps<<','<<p.cycles<<','<<step<<','<<iterations<<','<<error<<','<<(error<p.tolerance)<<','<<assembly+extra_setup<<','<<solve<<','<<mass<<','<<high<<','<<*std::min_element(x.begin(),x.end())<<','<<level.bytes()+(ilu?8*ilu->values.size():0)<<','<<rss<<','<<p.cycle_type<<','<<((p.smoother=="cascade" || p.smoother=="block-cascade")?p.cascade_depth:0)<<','<<p.cascade_row_cap<<','<<level.cascade_setup_seconds()<<','<<p.cascade_order<<','<<p.cascade_rcond<<','<<level.space.full_size<<','<<p.omega<<','<<p.pre_steps()<<','<<p.post_steps()<<','<<p.smoother_threads<<','<<level.observed_smoother_threads()<<','<<level.parallel_blocks()<<std::endl;
     const double time=p.integrator=="cn"?(step==1?1.:2.*(step-1))/p.shift:step/p.shift;
     if(histogram)for(int k=0;k<=p.cap;++k)histogram<<time<<','<<k<<','<<marginal[k]<<'\n';
     if(!(error<p.tolerance))return 2;
@@ -1399,6 +1548,8 @@ int main(int argc,char **argv){
       else if(arg=="--cap"){p.cap=std::stoi(value);cap_specified=true;}
       else if(arg=="--reuse-fsp")p.reuse_fsp=std::stoi(value)!=0;
       else if(arg=="--block-kernel")p.block_kernel=value;
+      else if(arg=="--smoother-threads")p.smoother_threads=std::stoi(value);
+      else if(arg=="--parallel-min-rows")p.parallel_min_rows=parse_parallel_min_rows(value);
       else if(arg=="--reflection")p.reflection=std::stoi(value)!=0;
       else if(arg=="--fsp-tolerance")p.fsp_tolerance=std::stod(value);
       else if(arg=="--diffusion")p.diffusion=std::stod(value);
@@ -1435,6 +1586,10 @@ int main(int argc,char **argv){
       else if(arg=="--linear"){double scale=std::stod(value);p.c1=p.c2=0.;p.c3=2*scale;p.c4=scale;}
       else throw std::invalid_argument("unknown argument "+arg);
     }
+    verify_smoother_threads(p.smoother_threads);
+    if(p.smoother_threads>1 && (p.smoother!="block-ilu" || p.block_kernel!="structured" || p.reflection))
+      throw std::invalid_argument("parallel smoother requires structured block-ilu without reflection");
+    if(p.parallel_min_rows<1)throw std::invalid_argument("parallel minimum rows must be positive");
     if(p.export_only&&p.transfer_output.empty())
       throw std::invalid_argument("--export-only requires --transfer-output");
     if(!p.transfer_output.empty()&&(p.adaptive_fsp||(p.method!="mg"&&p.method!="mg-gmres")))

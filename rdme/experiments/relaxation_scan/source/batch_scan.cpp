@@ -10,10 +10,18 @@ void configure(Level &level,int pre,int post,int visits,double omega) {
 }
 void number(double x){if(std::isfinite(x))std::cout<<x;else std::cout<<"null";}
 int main(int argc,char**argv){try{
- if(argc!=4)throw std::runtime_error("batch_scan VOXELS CAP INITIAL");Parameters p;p.cells=std::stoi(argv[1]);p.cap=std::stoi(argv[2]);p.initial=std::stoi(argv[3]);p.shift=.05;p.diffusion=1;p.smoother="block-ilu";p.sweeps=1;p.cycles=2;p.initial_centers=true;
+ if(argc<4)throw std::runtime_error("batch_scan VOXELS CAP INITIAL [--smoother-threads N] [--parallel-min-rows N]");Parameters p;p.cells=std::stoi(argv[1]);p.cap=std::stoi(argv[2]);p.initial=std::stoi(argv[3]);p.shift=.05;p.diffusion=1;p.smoother="block-ilu";p.sweeps=1;p.cycles=2;p.initial_centers=true;
+ for(int i=4;i<argc;++i){
+  const std::string arg=argv[i];if(i+1>=argc)throw std::runtime_error("missing value for "+arg);
+  if(arg=="--smoother-threads")p.smoother_threads=std::stoi(argv[++i]);
+  else if(arg=="--parallel-min-rows")p.parallel_min_rows=parse_parallel_min_rows(argv[++i]);
+  else throw std::runtime_error("unknown batch option "+arg);
+ }
+ if(p.parallel_min_rows<1)throw std::runtime_error("parallel minimum rows must be positive");
+ const int supplied_threads=verify_smoother_threads(p.smoother_threads);
  auto start=Clock::now();Level level(p);double setup=seconds(start);Vec initial(level.rows(),0.),b(level.rows(),0.),x(level.rows()),residual(level.rows()),reference;double reference_bound=0;
  std::vector<int> n(p.cells,0);for(int k=0;k<p.initial;++k)++n[((2*k+1)*p.cells)/(2*p.initial)];initial[level.space.rank(n,p.initial)]=1.;for(Index i=0;i<level.rows();++i)b[i]=p.shift*initial[i];
- std::cout<<std::setprecision(17)<<"{\"ready\":true,\"batch_protocol\":2,\"states\":"<<level.rows()<<",\"setup_s\":"<<setup<<"}\n"<<std::flush;
+ std::cout<<std::setprecision(17)<<"{\"ready\":true,\"batch_protocol\":2,\"states\":"<<level.rows()<<",\"smoother_threads\":"<<p.smoother_threads<<",\"supplied_threads\":"<<supplied_threads<<",\"parallel_blocks\":"<<level.parallel_blocks()<<",\"storage_bytes\":"<<level.bytes()<<",\"setup_s\":"<<setup<<"}\n"<<std::flush;
  Vec error_initial(level.rows()),inverse_sqrt_pi(level.rows()),zero(level.rows(),0.);
  std::vector<double> logfactorial(p.cap+1);for(int k=0;k<=p.cap;++k)logfactorial[k]=std::lgamma(k+1.);
  std::vector<std::size_t> sector_size(p.cap+1);for(auto total:level.population)++sector_size[total];
@@ -44,7 +52,7 @@ int main(int argc,char**argv){try{
 #ifndef __APPLE__
   rss_bytes*=1024;
 #endif
-  std::cout<<"{\"id\":\""<<id<<"\",\"sweeps\":";if(pre==post)std::cout<<pre;else std::cout<<"null";std::cout<<",\"pre_sweeps\":"<<pre<<",\"post_sweeps\":"<<post<<",\"cycles\":"<<visits<<",\"omega\":"<<omega<<",\"iterations\":"<<iterations<<",\"error_bound\":";number(error_probe?std::numeric_limits<double>::quiet_NaN():error);std::cout<<",\"metric_kind\":\""<<(error_probe?"weighted_random_error":"l1_residual_bound")<<"\",\"metric_value\":";number(error);std::cout<<",\"converged\":"<<(converged?"true":"false")<<",\"timedout\":"<<(timedout?"true":"false")<<",\"solve_s\":"<<solve<<",\"mass\":";number(mass);std::cout<<",\"min_probability\":";number(*std::min_element(x.begin(),x.end()));std::cout<<",\"l1_difference\":";number(difference);std::cout<<",\"agreement_bound\":";number(bound);std::cout<<",\"rss_bytes\":"<<rss_bytes<<",\"fingerprint\":\""<<fingerprint<<"\",\"history\":[";
+  std::cout<<"{\"id\":\""<<id<<"\",\"sweeps\":";if(pre==post)std::cout<<pre;else std::cout<<"null";std::cout<<",\"pre_sweeps\":"<<pre<<",\"post_sweeps\":"<<post<<",\"cycles\":"<<visits<<",\"smoother_threads\":"<<p.smoother_threads<<",\"observed_smoother_threads\":"<<level.observed_smoother_threads()<<",\"parallel_blocks\":"<<level.parallel_blocks()<<",\"omega\":"<<omega<<",\"iterations\":"<<iterations<<",\"error_bound\":";number(error_probe?std::numeric_limits<double>::quiet_NaN():error);std::cout<<",\"metric_kind\":\""<<(error_probe?"weighted_random_error":"l1_residual_bound")<<"\",\"metric_value\":";number(error);std::cout<<",\"converged\":"<<(converged?"true":"false")<<",\"timedout\":"<<(timedout?"true":"false")<<",\"solve_s\":"<<solve<<",\"mass\":";number(mass);std::cout<<",\"min_probability\":";number(*std::min_element(x.begin(),x.end()));std::cout<<",\"l1_difference\":";number(difference);std::cout<<",\"agreement_bound\":";number(bound);std::cout<<",\"rss_bytes\":"<<rss_bytes<<",\"fingerprint\":\""<<fingerprint<<"\",\"history\":[";
   for(std::size_t i=0;i<history.size();++i){if(i)std::cout<<',';std::cout<<'[';number(history[i][0]);std::cout<<',';number(history[i][1]);std::cout<<',';number(history[i][2]);std::cout<<']';}std::cout<<"]}\n"<<std::flush;
  }
  return 0;
