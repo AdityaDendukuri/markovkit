@@ -435,6 +435,8 @@ struct Level {
   rdme::BlockCascadingSmoother block_cascade;
   double cascade_setup = 0.;
   std::unique_ptr<Level> coarse;
+  // Optional root-only experiment hook; normal cycles leave this empty.
+  std::function<void(const Level&,const Vec&,Vec&)> coarse_solver_override;
   std::vector<Index> parent;
   std::vector<double> weight, lower, upper, pivot;
   std::vector<Index> block_offsets;
@@ -978,7 +980,8 @@ struct Level {
       for (Index i=0;i<space.size;++i) coarse_rhs[parent[i]]+=b[i]-residual[i];
     }
     std::fill(coarse_solution.begin(),coarse_solution.end(),0.);
-    if (p.cycle_type=="k" && coarse->coarse) krylov_coarse_solve();
+    if(coarse_solver_override)coarse_solver_override(*coarse,coarse_rhs,coarse_solution);
+    else if (p.cycle_type=="k" && coarse->coarse) krylov_coarse_solve();
     // An exact bottom solve overwrites its input guess. Repeating it on a
     // W-cycle visit produces the same result without improving the correction.
     else for(int visit=0;visit<(coarse->coarse?p.cycles:1);++visit)
