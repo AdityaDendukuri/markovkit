@@ -1047,15 +1047,26 @@ void *resize(void *p,std::size_t n){
   if(!next)return nullptr;
   next->bytes=n;used=used-old+n;peak=std::max(peak,used);return next+1;
 }
+void set_allocators(void *(*malloc_func)(std::size_t),
+                    void *(*calloc_func)(std::size_t,std::size_t),
+                    void *(*realloc_func)(void *,std::size_t),
+                    void (*free_func)(void *)){
+#if SUITESPARSE_MAIN_VERSION >= 7
+  SuiteSparse_config_malloc_func_set(malloc_func);
+  SuiteSparse_config_calloc_func_set(calloc_func);
+  SuiteSparse_config_realloc_func_set(realloc_func);
+  SuiteSparse_config_free_func_set(free_func);
+#else
+  // SuiteSparse 5 and 6 expose the same hooks through the global struct.
+  SuiteSparse_config.malloc_func=malloc_func;
+  SuiteSparse_config.calloc_func=calloc_func;
+  SuiteSparse_config.realloc_func=realloc_func;
+  SuiteSparse_config.free_func=free_func;
+#endif
+}
 struct Guard{
-  Guard(){
-    SuiteSparse_config_malloc_func_set(allocate);SuiteSparse_config_calloc_func_set(zero_allocate);
-    SuiteSparse_config_realloc_func_set(resize);SuiteSparse_config_free_func_set(release);
-  }
-  ~Guard(){
-    SuiteSparse_config_malloc_func_set(std::malloc);SuiteSparse_config_calloc_func_set(std::calloc);
-    SuiteSparse_config_realloc_func_set(std::realloc);SuiteSparse_config_free_func_set(std::free);
-  }
+  Guard(){set_allocators(allocate,zero_allocate,resize,release);}
+  ~Guard(){set_allocators(std::malloc,std::calloc,std::realloc,std::free);}
 };
 }
 struct Direct{
